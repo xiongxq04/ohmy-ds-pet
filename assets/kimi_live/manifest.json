@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "kimi_live",
+  "name": "Kimi",
+  "title": "月奏 · 分层版",
+  "order": 10,
+  "accent": "#34367b",
+  "kind": "static",
+  "image": "moon.png",
+  "anchor": [
+    0.5,
+    1
+  ]
+}

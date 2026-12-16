@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.zip binary
+# Keep the exact bytes of versioned skin manifests and historical evidence.
+/assets/** -text
+/reports/v2/** -text

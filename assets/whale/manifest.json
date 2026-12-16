@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "whale",
+  "name": "DeepSeek",
+  "title": "蓝鲸女仆",
+  "order": 0,
+  "accent": "#214DCF",
+  "kind": "static",
+  "image": "whale_keyboard_v1.png",
+  "anchor": [
+    0.5,
+    1
+  ]
+}

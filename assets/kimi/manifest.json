@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "kimi",
+  "name": "Kimi",
+  "title": "月牙黑猫",
+  "order": 1,
+  "accent": "#253989",
+  "kind": "static",
+  "image": "kimi_keyboard_v1.png",
+  "anchor": [
+    0.5,
+    1
+  ]
+}

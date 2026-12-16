@@ -1,0 +1,32 @@
+"""Regression contracts for shipped skins. User-installed extras are welcome."""
+import csv
+from hashlib import sha256
+import json
+from pathlib import Path, PureWindowsPath
+
+from ds_km_pet.app import project_root
+from ds_km_pet.skins import catalog
+
+ROOT = project_root()
+
+
+def test_original_packs_unchanged():
+    with (ROOT / "reports/v2/v1-sha256.csv").open(encoding="utf-8-sig", newline="") as f:
+        baseline = list(csv.DictReader(f))
+    files = {Path(PureWindowsPath(row["File"])): row["Hash"] for row in baseline}
+    assert len(files) == 10
+    assert {p.parent for p in files} == {
+        Path("assets") / name for name in ("whale", "kimi", "gpt", "claude", "zhipu")
+    }
+    for path, digest in files.items():
+        assert sha256((ROOT / path).read_bytes()).hexdigest().upper() == digest, path
+
+
+def test_distribution_manifest():
+    packs = json.loads((ROOT / "packaging/skins.json").read_text("utf8"))
+    skins, errors = catalog(ROOT / "assets")
+    assert not errors
+    actual = {s.id: "interactive" if s.interactive else "static" for s in skins}
+    assert packs.get("kimi_live") == "interactive"
+    assert {"whale", "kimi", "gpt", "claude", "zhipu"} <= packs.keys()
+    assert {name: actual.get(name) for name in packs} == packs

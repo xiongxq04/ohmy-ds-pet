@@ -1,0 +1,14 @@
+{
+  "id": "kimi_v2",
+  "name": "Kimi",
+  "title": "音之少女",
+  "accent": "#5257A1",
+  "image": "kimi_v2.png",
+  "order": 11,
+  "schema": 1,
+  "kind": "static",
+  "anchor": [
+    0.5,
+    1
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "claude",
+  "name": "Claude",
+  "title": "暖橙小狐",
+  "order": 3,
+  "accent": "#AF481E",
+  "kind": "static",
+  "image": "claude_keyboard_v1.png",
+  "anchor": [
+    0.5,
+    1
+  ]
+}

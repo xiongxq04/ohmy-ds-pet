@@ -1,0 +1,12 @@
+{
+  "whale": "static",
+  "kimi": "static",
+  "zhipu": "static",
+  "gpt": "static",
+  "claude": "static",
+  "kimi_live": "interactive",
+  "kimi_v2": "static",
+  "zhipu_v2": "static",
+  "gpt_v2": "static",
+  "claude_v2": "static"
+}

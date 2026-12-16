@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "zhipu",
+  "name": "智谱 GLM",
+  "title": "青花纸鹤",
+  "order": 2,
+  "accent": "#5D51AE",
+  "kind": "static",
+  "image": "zhipu_keyboard_v1.png",
+  "anchor": [
+    0.5,
+    1
+  ]
+}

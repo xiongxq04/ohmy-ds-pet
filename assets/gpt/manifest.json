@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "gpt",
+  "name": "GPT",
+  "title": "薄荷耳机",
+  "order": 4,
+  "accent": "#127655",
+  "kind": "static",
+  "image": "gpt_keyboard_v1.png",
+  "anchor": [
+    0.5,
+    1
+  ]
+}

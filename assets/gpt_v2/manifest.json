@@ -1,0 +1,14 @@
+{
+  "id": "gpt_v2",
+  "name": "GPT",
+  "title": "守护龙女",
+  "accent": "#7971B5",
+  "image": "gpt_v2.png",
+  "order": 13,
+  "schema": 1,
+  "kind": "static",
+  "anchor": [
+    0.5,
+    1
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "zhipu_v2",
+  "name": "智谱 Z.AI",
+  "title": "黑白女仆",
+  "accent": "#272B47",
+  "image": "zhipu_v2.png",
+  "order": 12,
+  "schema": 1,
+  "kind": "static",
+  "anchor": [
+    0.5,
+    1
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "claude_v2",
+  "name": "Claude",
+  "title": "橙发学者",
+  "accent": "#C35229",
+  "image": "claude_v2.png",
+  "order": 14,
+  "schema": 1,
+  "kind": "static",
+  "anchor": [
+    0.5,
+    1
+  ]
+}
