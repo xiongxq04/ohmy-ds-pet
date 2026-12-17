@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "gpt_live",
+  "name": "GPT",
+  "title": "守护龙女",
+  "order": -8,
+  "accent": "#7971B5",
+  "kind": "static",
+  "image": "portrait.png",
+  "anchor": [
+    0.5,
+    1
+  ]
+}

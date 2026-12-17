@@ -123,4 +123,49 @@ def test_fast_fin_and_quiet():
     assert abs(m.expression(705,5,True,True).fin) > 5
     quiet = m.expression(710,5,True,True,True)
     assert quiet.fast and quiet.lean == quiet.fin == quiet.lift == 0
-    assert m.pose(745) == (0,1)
+    assert m.pose(745) == (1,0)
+
+
+def test_rebound_switch_and_interruption():
+    m = Motion()
+    m.beat(1000,0)
+    before = m.expression(1725,16,True,True)
+    assert before.lean == -.75
+    m.beat(1725,0)
+    assert m.expression(1725,0,True,True).lift == before.lift
+    assert m.expression(1845,120,True,True).lean > .8
+    assert m.expression(2450,16,True,True,rebound=False).lean == 0
+    assert m.expression(2450,16,True,True,quiet=True).quiet
+
+
+def test_whale_mouse_to_space_has_no_first_frame_jump():
+    m = Motion()
+    for t in range(0,501,16):
+        m.pointer(t,(t%80,0),t%80,0,226,16)
+        before = m.expression(t,16,True,True)
+    assert before.grip > .95
+    m.beat(500,6,57)
+    assert m.pose(500) == (0,0)
+    assert m.expression(500,32,True,True).grip == before.grip
+    last = 0
+    for t in range(508,589,8):
+        depth = m.pose(t)[1]
+        face = m.expression(t,8,True,True)
+        assert last < depth <= last+.14
+        assert abs(depth+face.grip-1)<.01
+        last = depth
+    assert depth == 1 and face.grip == 0 and face.targets == (None,57)
+    assert m.pose(668) == (0,0) and m.targets == [None,None]
+    assert m.release is None
+
+
+def test_whale_hair_lags_and_settles():
+    motion = Motion()
+    motion.x = 1
+    assert motion.expression(32,32,True,True).sway > 0
+    for now in range(64,1600,32):
+        face = motion.expression(now,32,True,True)
+    assert face.sway == 0
+    motion.x = -1
+    assert motion.expression(1600,32,True,True).sway < 0
+    assert motion.expression(1632,32,True,True,quiet=True).sway == 0

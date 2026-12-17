@@ -32,7 +32,10 @@ def test_original_packs_unchanged():
     assert {p.parent for p in files} == {
         Path("assets") / name for name in ("whale", "kimi", "gpt", "claude", "zhipu")
     }
+    renamed = {"kimi":"blackcat", "zhipu":"bluebird", "gpt":"green", "claude":"fox"}
     for path, digest in files.items():
+        if path.parent.name in renamed:
+            path = path.parent.with_name(renamed[path.parent.name]) / path.name
         assert sha256((ROOT / path).read_bytes()).hexdigest().upper() == digest, path
 
 
@@ -42,5 +45,7 @@ def test_distribution_manifest():
     assert not errors
     actual = {s.id: "interactive" if s.interactive else "static" for s in skins}
     assert packs.get("kimi_live") == "interactive"
-    assert {"whale", "kimi", "gpt", "claude", "zhipu"} <= packs.keys()
+    assert {"whale", "blackcat", "green", "fox", "bluebird"} <= packs.keys()
+    assert all(packs[name] == "interactive" for name in
+               ("claude_live", "gpt_live", "kimi_music_live"))
     assert {name: actual.get(name) for name in packs} == packs

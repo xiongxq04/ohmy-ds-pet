@@ -1,5 +1,5 @@
 """Validated snapshots of data-only packs and a serialized background scanner."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 import os
 import stat
@@ -8,11 +8,15 @@ from time import sleep
 
 from PIL import Image
 from PySide6.QtCore import QObject, QThreadPool, Signal
+from PySide6.QtGui import QImage, QPainter
 
 from .rig import decode, load_rig, local_file, read_json
 
 INVALID = (ValueError, OSError, SyntaxError, KeyError, TypeError, IndexError, RuntimeError,
            OverflowError, Image.DecompressionBombError, Image.DecompressionBombWarning)
+
+# The original illustration files and their manifests stay byte-for-byte intact.
+ORIGINAL_IDS = {"fox": "claude", "green": "gpt", "blackcat": "kimi", "bluebird": "zhipu"}
 
 
 @dataclass(frozen=True)
@@ -25,6 +29,7 @@ class Skin:
     interactive: bool
     revision: tuple
     warning: str = ""
+    thumbnail: QImage | None = field(default=None, compare=False, repr=False)
 
     @property
     def title(self):
@@ -46,6 +51,21 @@ def fingerprint(folder):
     return tuple(stamps)
 
 
+def desk_thumbnail(rig):
+    # The original illustration may show a viewer-facing keyboard.
+    from .controller import Expression
+    image = QImage(132,132,QImage.Format_ARGB32_Premultiplied)
+    image.fill(0)
+    p = QPainter(image)
+    try:
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        p.scale(132/240,132/240)
+        rig.paint(p,(0,0),(0,0),Expression())
+    finally:
+        p.end()
+    return image
+
+
 def read_skin(folder, stamp=None):
     stamp = fingerprint(folder) if stamp is None else stamp
     data = read_json(folder, "manifest.json")
@@ -54,7 +74,8 @@ def read_skin(folder, stamp=None):
     for field in ("name", "title", "accent", "image"):
         if not isinstance(data.get(field), str) or not data[field].strip():
             raise ValueError(f"缺少 {field}")
-    if data.get("id") != folder.name or type(data.get("order")) is not int:
+    if (data.get("id") not in (folder.name, ORIGINAL_IDS.get(folder.name,folder.name))
+            or type(data.get("order")) is not int):
         raise ValueError("目录标识或顺序错误")
     if not re.fullmatch("#[0-9a-fA-F]{6}", data["accent"]) or data.get("anchor") != [0.5, 1]:
         raise ValueError("颜色或锚点错误")
@@ -69,7 +90,8 @@ def read_skin(folder, stamp=None):
     if stamp != fingerprint(folder):
         raise ValueError("正在更新")
     skin = Skin(folder.name, f"{data['name']} · {data['title']}", data['order'],
-                path, data['accent'], rig is not None, stamp, warning)
+                path, data['accent'], rig is not None, stamp, warning,
+                desk_thumbnail(rig) if getattr(rig, "desk_motion", False) else None)
     return skin, source, rig
 
 

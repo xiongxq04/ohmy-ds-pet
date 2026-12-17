@@ -27,6 +27,9 @@ class Companion:
         self.next_check = self.last_sound = -10000
         self.mouse_error = self.sound_error = ""
         self.zones = self.pref("zones", not self.key_enabled)
+        self.precise = self.zones and self.pref("precise",False)
+        self.rebound = self.pref("rebound",True)
+        self.key_labels = False
         self.line = -1
         self.lines = json.loads((project_root()/"voice/lines.json").read_text("utf8"))
         for key in ("decor","fixed","quiet","paused","speech","bubbles","buttons_link","clack","avoid"):
@@ -63,7 +66,30 @@ class Companion:
             return bool(self.windowFlags() & flag)
         return getattr(self,key)
 
+    def typing_mode(self, mode):
+        self.zones = mode != 0
+        self.precise = mode == 2 and self.can_target()
+        if self.settings:
+            self.settings.set("precise", self.precise)
+        self.save("zones", self.zones)
+        self.reset_motion(revoke=True)
+        if self.panel:
+            self.panel.refresh()
+
     def option(self,key,value):
+        if key == "zones":
+            self.typing_mode(int(value))
+            return
+        if key == "key_labels":
+            self.key_labels = bool(value and self.targeting() and self.running())
+            if self.key_labels and self.feedback.images is None:
+                from .keycaps import label_images
+                self.feedback.images = label_images(self.feedback.palette)
+            self.feedback.labels.clear()
+            self.update()
+            if self.panel:
+                self.panel.refresh()
+            return
         if key == "through" and not self.tray:
             return
         if key in ("through","top"):
@@ -78,8 +104,8 @@ class Companion:
             self.input_error = ""
         if key == "buttons_link":
             self.mouse_error = ""
-        if key in ("keyboard","pointer","top","through","paused","quiet","buttons_link","zones"):
-            self.reset_motion()
+        if key in ("keyboard","pointer","top","through","paused","quiet","buttons_link","rebound"):
+            self.reset_motion(revoke=key=="keyboard" and not value)
         if key == "avoid":
             self.check_fullscreen()
         if key == "clack":
@@ -253,10 +279,16 @@ class Companion:
             self.buttons_link = False
             self.save("buttons_link", False)
 
-    def preview_beat(self, zone=None):
+    def preview_beat(self, zone=None, target=None):
         if self.running() and self.rig:
             now = clock()
-            self.motion.beat(now, zone if self.zones and self.is_whale() else None)
+            # Only this timer-driven path may display canned keys without
+            # opting into real key labels. Receiver callbacks bypass it.
+            if self.sample_keys() and target in self.rig.caps:
+                self.feedback.strike(now, target, True)
+                self.motion.beat(now, zone, target)
+            else:
+                self.stroke(now, zone, target)
             self.tap_sound(now)
             self.frame()
 

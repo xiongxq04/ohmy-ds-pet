@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "kimi_music_live",
+  "name": "Kimi",
+  "title": "音之少女",
+  "order": -9,
+  "accent": "#5257A1",
+  "kind": "static",
+  "image": "portrait.png",
+  "anchor": [
+    0.5,
+    1
+  ]
+}

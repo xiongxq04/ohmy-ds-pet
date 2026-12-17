@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "claude_live",
+  "name": "Claude",
+  "title": "橙发学者",
+  "order": -7,
+  "accent": "#C35229",
+  "kind": "static",
+  "image": "portrait.png",
+  "anchor": [
+    0.5,
+    1
+  ]
+}

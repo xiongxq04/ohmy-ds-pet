@@ -135,11 +135,26 @@ def load_rig(folder, size, source=None):
         return None
     if data.get("canvas") != list(size):
         raise ValueError("分层画布与主图不匹配")
+    if data.get("template") == "desk":
+        from .portrait import Portrait
+        return Portrait(folder, source, data)
     if data.get("template") == "whale":
-        from .whale import Whale
+        from .whale import Whale, head_paths, eyelid_paths
+        from .whale_parts import read_parts
+        from .keycaps import layout
         if size != Whale.size or source is None:
             raise ValueError("大飞鱼画布尺寸错误")
-        return Whale(source)
+
+        def optional(name, parse):
+            try:
+                return parse(read_json(folder, name))
+            except (ValueError, OSError, KeyError, TypeError, RecursionError):
+                return None
+
+        head = optional("head.json",head_paths)
+        parts = optional("parts.json", lambda d: read_parts(folder, d)) if head else None
+        return Whale(source, head, optional("keyboard.json",layout),
+                     optional("lids.json",eyelid_paths), parts)
     head = data["head"]
     files = {k: data[k] for k in ("body", "desk", "front")}
     files["head"] = head["image"]

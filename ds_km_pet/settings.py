@@ -13,7 +13,8 @@ class Settings:
                  through="click_through", skin="skin_id", speech="speech_enabled",
                  bubbles="bubbles_enabled", fixed="position_locked", welcome="introduced",
                  quiet="reduced_motion", paused="paused", decor="ribbon", buttons_link="mouse_clicks",
-                 zones="keyboard_regions", clack="typing_sound", avoid="hide_fullscreen")
+                 zones="keyboard_regions", clack="typing_sound", avoid="hide_fullscreen",
+                 precise="whale_precise", rebound="whale_head_rebound")
 
     def __init__(self, directory=None):
         directory = directory or Path(os.environ.get("LOCALAPPDATA", Path.home())) / "ds-KM-pet"

@@ -1,4 +1,4 @@
-"""Monotonic millisecond clock. No physical key identifiers or event history."""
+"""Monotonic millisecond clock. Targets expire with the active stroke."""
 from dataclasses import dataclass
 from math import exp, hypot, sin, tau, pi
 from random import randint
@@ -20,6 +20,13 @@ class Expression:
     fin: float = 0
     lean: float = 0
     wheel: float = 0
+    quiet: bool = False
+    precise: bool = False
+    targets: tuple = (None, None)
+    flash: int | None = None
+    curl: float = 0
+    returning: bool = False
+    sway: float = 0
 
 
 class Motion:
@@ -28,7 +35,13 @@ class Motion:
         self.started = [None, None]
         self.zones = [1, 4]
         self.pending_zone = None
+        self.pending_target = None
+        self.targets = [None, None]
         self.grip = 0.
+        self.release = None
+        self.lean = 0.
+        self.curl = 0.
+        self.hair_angle = 0.
         self.tracking_since = self.wheel_at = None
         self.wheel_dir = 0
         self.side = 0
@@ -75,7 +88,7 @@ class Motion:
         self.wake(now)
         self.smile_until = now + 600
 
-    def beat(self, now, zone=None):
+    def beat(self, now, zone=None, target=None):
         self.wake(now)
         if self.last_input is None or now - self.last_input > 650:
             self.streak = 0
@@ -87,6 +100,7 @@ class Motion:
         self.fast |= sum(self.counts) >= 7
         self.last_input = self.pending = now
         self.pending_zone = zone
+        self.pending_target = target
         self.tick(now)
 
     def tick(self, now):
@@ -94,28 +108,43 @@ class Motion:
         if self.pending is None:
             return
         if now - self.pending > 50:
-            self.pending = self.pending_zone = None
+            self.pending = self.pending_zone = self.pending_target = None
         elif self.last is None or now - self.last >= 80:
             zone = self.pending_zone
+            # Physical columns 0..5 face the pet. Poses and reach anchors use
+            # screen order. Space (6) stays shared, rhythm keeps alternating.
+            if zone is not None and zone < 6:
+                zone = 5 - zone
             side = self.side if zone is None else int(zone >= 3)
             self.zones[side] = zone if zone is not None else (1, 4)[side]
+            if side:
+                # Capture the actual wrist position at the interrupt. A stroke
+                # from the mouse has farther to travel than one from home.
+                self.release = (now, self.grip) if self.grip > .15 else None
+            self.targets[side] = self.pending_target
             self.last = self.started[side] = now
             self.side = side ^ 1
-            self.pending = self.pending_zone = None
+            self.pending = self.pending_zone = self.pending_target = None
 
     def pose(self, now):
         self.tick(now)
 
-        def depth(start):
+        def depth(side, start):
             if start is None:
                 return 0.0
             t = now - start
+            if side and self.release:
+                u = min(1.,max(0.,t/88))
+                return max(0.,min(u*u*(3-2*u),(168-t)/80))
             return max(0.0, min((t + 5) / 50, (130 - t) / 85))
 
         for side, start in enumerate(self.started):
-            if start is not None and now - start >= 130:
+            if start is not None and now - start >= (168 if side and self.release else 130):
                 self.zones[side] = (1, 4)[side]
-        return tuple(depth(start) for start in self.started)
+                self.targets[side] = None
+                if side:
+                    self.release = None
+        return tuple(depth(side,start) for side,start in enumerate(self.started))
 
     def look(self, dx, dy, width, dt):
         u, v = dx / (.43 * width), dy / (.38 * width)
@@ -159,7 +188,7 @@ class Motion:
             dx = dy = 0
         return self.look(dx, dy, width, dt)
 
-    def expression(self, now, dt, enabled, whale=False, quiet=False):
+    def expression(self, now, dt, enabled, whale=False, quiet=False, rebound=True):
         self.asleep = enabled and now - self.activity >= 60000
         if now >= self.blink_at and not self.asleep:
             self.blink(now)
@@ -203,22 +232,43 @@ class Motion:
             moving = (self.tracking_since is not None and self.moved - self.tracking_since >= 75
                       and now - self.moved < 400)
             holding = elapsed >= 180 and (moving or now < self.mouse_until or wheel)
-            speed = 56 if holding else 22 if elapsed < 180 else 105
-            self.grip += (float(bool(holding)) - self.grip) * (1 - exp(-dt / speed))
+            if self.release and now-self.release[0] < 168:
+                u = min(1.,(now-self.release[0])/88)
+                self.grip = self.release[1]*(1-u*u*(3-2*u))
+            else:
+                speed = 56 if holding else 72 if elapsed < 180 else 105
+                self.grip += (float(bool(holding)) - self.grip) * (1 - exp(-dt / speed))
             if not quiet and not self.asleep:
                 if elapsed < 450:
                     lean = min(1., (now - self.epoch) / 100, (450-elapsed) / 200)
                     fin = (10 if self.fast else 4) * sin((now-self.epoch)*tau/390) * lean
-                elif elapsed < 1000:
+                elif rebound and elapsed < 1000:
                     lean = -.75 * sin(pi * (elapsed-450)/550)
+                # Ease into a new stroke from the current rebound, even on
+                # two input callbacks in the same frame.
+                if elapsed < 250:
+                    lean = self.lean + (lean-self.lean) * (1-exp(-dt/42))
+                self.lean = lean
                 lift -= 3 * lean
+                self.curl += (-fin*.45-self.tilt*.6-self.curl)*(1-exp(-dt/72))
         if whale and not lean and not quiet:
             # Keep subpixel breathing, avoid repainting indistinguishable phases.
             lift = round(lift*5)/5
         if quiet:
             lift = 0
+        sway = 0.
+        if whale:
+            angle = max(-4., min(4., self.tilt*.65 + self.grip*2))
+            if quiet:
+                self.hair_angle = angle
+            else:
+                self.hair_angle += (angle-self.hair_angle)*(1-exp(-dt/110))
+                sway = round(1.7*(angle-self.hair_angle), 1)
         return Expression(0 if quiet else round(self.tilt, 2), round(lift, 1), lids,
                           now < self.smile_until or mood in ("happy", "pet", "wink", "stars"),
                           self.fast, typing, mood, self.button if now < self.mouse_until else 0,
                           zones=tuple(self.zones), grip=round(self.grip, 2), fin=round(fin, 1),
-                          lean=round(lean, 2), wheel=round(wheel, 2))
+                          lean=round(lean, 2), wheel=round(wheel, 2), quiet=quiet,
+                          targets=tuple(self.targets), curl=round(self.curl,1) if whale and not quiet else 0,
+                          returning=self.release is not None and now-self.release[0]<88,
+                          sway=sway)

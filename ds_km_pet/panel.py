@@ -3,7 +3,7 @@ from PySide6.QtCore import Qt, QTimer, QSize, QRectF
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap, QLinearGradient, QPen
 from PySide6.QtWidgets import (
     QWidget, QFrame, QPushButton, QHBoxLayout, QVBoxLayout, QGridLayout,
-    QLabel, QSlider, QStackedWidget, QScrollArea, QToolButton, QButtonGroup,
+    QLabel, QSlider, QStackedWidget, QScrollArea, QToolButton, QButtonGroup, QMessageBox,
 )
 from .reactions import sparkle
 
@@ -167,16 +167,36 @@ class Panel(QWidget):
             tab.setChecked(i == 0)
             tabs.addWidget(tab)
         main_page = QWidget()
-        self.stack.addWidget(main_page)
+        interaction = QScrollArea()
+        interaction.setWidgetResizable(True)
+        interaction.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        interaction.setWidget(main_page)
+        self.stack.addWidget(interaction)
         box = QVBoxLayout(main_page)
         box.setContentsMargins(3,6,3,0)
+        box.setSpacing(10)
         self.row(box,"keyboard","跟我打字","")
-        privacy = label("在其他窗口输入密码也会触发动作。\n仅在本机处理，不保存按键内容。")
+        privacy = label("密码也会触发动作，精准模式会显示按键位置。\n仅在本机处理，不保存按键内容。")
         privacy.setFixedHeight(43)
         box.addWidget(privacy)
-        self.row(box,"zones","分区跟打","大飞鱼按区域落手，关闭后只跟节奏")
+        choices = QHBoxLayout()
+        choices.addWidget(label("跟打方式","row"))
+        self.modes = QButtonGroup(self)
+        for i, name in enumerate(("节奏","分区","精准")):
+            item = button(name,lambda mode=i:self.select_mode(mode),"tab")
+            item.setCheckable(True)
+            self.modes.addButton(item,i)
+            choices.addWidget(item)
+        box.addLayout(choices)
+        self.layout_hint = label("")
+        box.addWidget(self.layout_hint)
+        self.labels_row = QWidget()
+        labels = QVBoxLayout(self.labels_row)
+        labels.setContentsMargins(0,0,0,0)
+        self.row(labels,"key_labels","显示按键气泡","仅本次有效，暂停或隐藏后需重新开启")
+        box.addWidget(self.labels_row)
         self.row(box,"pointer","靠近时跟随鼠标","")
-        self.row(box,"buttons_link","近处点击与滚轮","靠近时同步左右键，大飞鱼还会拨滚轮")
+        self.row(box,"buttons_link","近处点击与滚轮","靠近时同步左右键，分层键盘角色还会拨滚轮")
         self.row(box,"clack","机械键盘音效","跟打时轻响，开启时试听")
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
@@ -208,6 +228,7 @@ class Panel(QWidget):
         self.row(box,"bubbles","对话气泡","轻点、摸头和停留时显示短句")
         self.row(box,"speech","中文语音","本地合成语音，开启时试听一句")
         self.row(box,"quiet","减少动效","减少歪头、起伏和待机动作")
+        self.row(box,"rebound","停手抬头","停手后轻轻抬头，再自然回正")
         self.row(box,"avoid","全屏避让","同屏全屏时收起并静音，结束后恢复")
         footer = QHBoxLayout()
         self.exit = button("退出程序",pet.close,"danger")
@@ -223,6 +244,26 @@ class Panel(QWidget):
         self.refresh_timer.timeout.connect(self.refresh)
         self.refresh()
 
+    def select_mode(self,mode):
+        if self.pet.targeting() and mode == 2:
+            return
+        if mode == 2 and not self.pet.targeting() and QMessageBox.question(
+                self,"开启精准跟打？","即使关闭气泡，亮键与手指也会显示具体按键位置，"
+                "包括密码和验证码。共享屏幕时建议使用「仅跟节奏」。",
+                QMessageBox.Yes | QMessageBox.No,QMessageBox.No) != QMessageBox.Yes:
+            self.refresh()
+            return
+        self.pet.typing_mode(mode)
+
+    def toggle_labels(self,on):
+        if on and QMessageBox.question(
+                self,"本次显示按键气泡？","其他窗口输入的密码、验证码也可能被旁人看到。"
+                "仅在本机短暂显示，不保存按键历史。可右键切换「仅跟节奏」。",
+                QMessageBox.Yes | QMessageBox.No,QMessageBox.No) != QMessageBox.Yes:
+            self.refresh()
+            return
+        self.pet.option("key_labels",on)
+
     def row(self, layout, key, title, hint):
         line = QHBoxLayout()
         text = QVBoxLayout()
@@ -232,7 +273,7 @@ class Panel(QWidget):
         text.addWidget(self.hints[key])
         line.addLayout(text,1)
         switch = self.switches[key] = Switch(title)
-        switch.clicked.connect(lambda on:self.pet.option(key,on))
+        switch.clicked.connect(self.toggle_labels if key=="key_labels" else lambda on:self.pet.option(key,on))
         line.addWidget(switch)
         layout.addLayout(line,1)
 
@@ -252,7 +293,9 @@ class Panel(QWidget):
                 tile.setCheckable(True)
                 tile.setCursor(Qt.PointingHandCursor)
                 tile.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
-                tile.setIcon(QIcon(QPixmap(str(skin.image)).scaled(132,132,Qt.KeepAspectRatio,Qt.SmoothTransformation)))
+                icon = (QPixmap.fromImage(skin.thumbnail) if skin.thumbnail is not None
+                        else QPixmap(str(skin.image)).scaled(132,132,Qt.KeepAspectRatio,Qt.SmoothTransformation))
+                tile.setIcon(QIcon(icon))
                 tile.setIconSize(QSize(66,66))
                 tile.setText(skin.label.split(" · ")[1][:7])
                 tile.setToolTip(skin.title)
@@ -287,9 +330,9 @@ class Panel(QWidget):
         self.mode.setText(w.status[:16] if w.status else
                           "全屏避让中" if w.auto_hidden else
                           "已隐藏" if w.hidden_by_user else "已暂停" if w.paused else
-                          "动作预览中" if self.preview else
+                          "示例键预览中" if w.sample_keys() else "动作预览中" if self.preview else
                           "单击互动   ·   长按摸头" if live else "静态插画   ·   仅触摸互动")
-        self.try_it.setText("预览键鼠动作" if w.is_whale() else "预览跟打与表情" if live else "换成互动角色")
+        self.try_it.setText("预览键鼠动作" if w.has_desk() else "预览跟打与表情" if live else "换成互动角色")
         self.try_it.setEnabled(not self.preview and (not live or w.running()))
         self.pause.setText("恢复互动" if w.paused else "暂停互动")
         self.hide_pet.setText("显示桌宠" if w.hidden_by_user else "隐藏桌宠")
@@ -301,8 +344,10 @@ class Panel(QWidget):
         self.slider.blockSignals(False)
         for key,sw in self.switches.items():
             enabled = (key not in ("keyboard","pointer","decor","buttons_link","clack") or live)
-            if key == "zones":
-                enabled = w.is_whale()
+            if key == "rebound":
+                enabled = w.has_desk() and not w.quiet
+            if key == "key_labels":
+                enabled = w.targeting() and w.running()
             if key == "keyboard":
                 enabled &= bool(w.receiver)
             if key == "through":
@@ -311,8 +356,15 @@ class Panel(QWidget):
             sw.setChecked(w.option_state(key))
         self.hints["keyboard"].setText(w.signal_state("keyboard"))
         self.hints["pointer"].setText(w.signal_state("pointer"))
-        self.hints["zones"].setText("大飞鱼按区域落手，关闭后只跟节奏" if w.is_whale() else "仅大飞鱼互动版支持")
-        self.hints["buttons_link"].setText(w.mouse_error or ("靠近时同步左右键和滚轮" if w.is_whale() else "靠近时同步鼠标左右键"))
+        self.modes.button(2 if w.targeting() else int(w.zones and w.has_desk())).setChecked(True)
+        for i in range(3):
+            self.modes.button(i).setEnabled(w.can_target() if i==2 else w.has_desk())
+        self.layout_hint.setText("精准按美式 QWERTY 主键区显示，其他键回退" if w.can_target()
+                                 else "键位素材不可用" if w.has_desk() else "该角色没有独立键盘")
+        self.labels_row.setVisible(w.can_target())
+        self.hints["key_labels"].setText("仅本次有效，暂停或隐藏后需重新开启" if w.targeting()
+                                         else "选择「精准」可开启，预览只显示示例键")
+        self.hints["buttons_link"].setText(w.mouse_error or ("靠近时同步左右键和滚轮" if w.has_desk() else "靠近时同步鼠标左右键"))
         self.hints["clack"].setText(w.sound_error or "跟打时轻响，开启时试听")
         self.hints["speech"].setText(w.speech_error or "本地合成语音，开启时试听一句")
 
@@ -322,26 +374,32 @@ class Panel(QWidget):
             return
         if not self.isVisible() or self.preview or not self.pet.running():
             return
+        # Clear real strokes, including pending hand targets, before the sample.
+        self.pet.reset_motion()
         self.preview = True
         self.refresh()
         w = self.pet
         motion = w.motion
-        def pulse(zone):
+        def pulse(zone,target):
             if self.preview and w.running() and motion is w.motion:
-                w.preview_beat(zone)
-        for t, zone in zip((0,245,490,660,830,1000), (0,2,4,5,1,6)):
-            QTimer.singleShot(t, self, lambda z=zone: pulse(z))
+                w.preview_beat(zone,target)
+        samples = ((0,30),(0,31),(4,38),(6,57),(5,28),(5,14)) if w.can_target() else (
+            (0,None),(2,None),(4,None),(5,None),(1,None),(6,None))
+        for t, (zone,target) in zip((0,245,490,660,830,1000),samples):
+            QTimer.singleShot(t,self,lambda z=zone,k=target:pulse(z,k))
         def mouse():
             if self.preview and w.running() and motion is w.motion:
                 w.preview_mouse()
-        if w.is_whale():
+        if w.has_desk():
             QTimer.singleShot(1460, self, mouse)
         def finish():
+            if motion is not w.motion:
+                return
             if self.preview and motion is w.motion and w.running():
                 w.react("stars")
             self.preview = False
             self.refresh()
-        QTimer.singleShot(2050 if w.is_whale() else 1240, self, finish)
+        QTimer.singleShot(2050 if w.has_desk() else 1240, self, finish)
 
     def showEvent(self, event):
         self.refresh()

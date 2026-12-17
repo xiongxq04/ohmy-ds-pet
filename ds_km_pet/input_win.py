@@ -4,6 +4,7 @@ from ctypes import wintypes as W
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QWidget
+from .keycaps import LABELS
 
 
 class Device(C.Structure):
@@ -43,6 +44,8 @@ def keyboard_zone(scan, extended):
 
 class Receiver(QWidget):
     pulse = Signal(int)
+    target = Signal(int, int)
+    disconnected = Signal()
     button = Signal(int)
     state_changed = Signal()
 
@@ -51,8 +54,12 @@ class Receiver(QWidget):
         self.down = set()
         self.active = self.locked = self.suspended = False
         self.mouse_active = self.zoned = False
+        self.precise = False
         self.hwnd = int(self.winId())
         self.user = C.WinDLL("user32", use_last_error=True)
+        self.user.GetForegroundWindow.restype = W.HWND
+        self.user.GetWindowThreadProcessId.argtypes = [W.HWND, C.POINTER(W.DWORD)]
+        self.user.GetKeyboardLayout.restype = W.HANDLE
         self.user.RegisterRawInputDevices.argtypes = [C.POINTER(Device), W.UINT, W.UINT]
         self.user.GetRawInputData.argtypes = [W.HANDLE, W.UINT, C.c_void_p, C.POINTER(W.UINT), W.UINT]
         self.wts = C.WinDLL("wtsapi32")
@@ -88,6 +95,13 @@ class Receiver(QWidget):
                 self.wts.WTSUnRegisterSessionNotification(W.HWND(self.hwnd))
                 self.subscribed = False
 
+    def supported_layout(self):
+        # Query only the layout, never titles, modifiers, text or IME data.
+        hwnd = self.user.GetForegroundWindow()
+        thread = self.user.GetWindowThreadProcessId(hwnd, None) if hwnd else 0
+        layout = (self.user.GetKeyboardLayout(thread) or 0) if thread else 0
+        return layout & 0xffffffff == 0x04090409 or layout & 0xffff in (0x0804,0x0404,0x0c04,0x1004)
+
     def accept(self, packet):
         if not self.active or packet.header.kind != 1 or packet.vk == 255:
             return
@@ -96,7 +110,12 @@ class Receiver(QWidget):
             self.down.discard(token)
         elif token not in self.down:
             self.down.add(token)
-            self.pulse.emit(keyboard_zone(packet.scan, packet.flags & 6) if self.zoned else -1)
+            zone = keyboard_zone(packet.scan, packet.flags & 6) if self.zoned else -1
+            if (self.precise and self.zoned and not packet.flags & 6
+                    and packet.scan in LABELS and self.supported_layout()):
+                self.target.emit(zone, packet.scan)
+            else:
+                self.pulse.emit(zone)
 
     def accept_mouse(self, packet):
         if not self.mouse_active or packet.header.kind != 0:
@@ -121,6 +140,7 @@ class Receiver(QWidget):
                 self.accept_mouse(packet)
         elif msg.message == 0xFE and msg.wParam == 2:
             self.down = {k for k in self.down if k[0] != msg.lParam}
+            self.disconnected.emit()
         elif msg.message == 0x02B1 and msg.wParam in (7, 8):
             self.locked = msg.wParam == 7
             self.state_changed.emit()

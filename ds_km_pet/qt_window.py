@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QStyle, QSystemT
 
 from .app import embedded_root
 from .controller import Expression, Motion
+from .keycaps import Feedback
 from .settings import Settings
 from .companion import Companion, clock
 from .instance import Instance
@@ -65,6 +66,8 @@ class PetWindow(Companion, QWidget):
         self.paused = self.menu_open = self.dragged = False
         self.press = None
         self.motion = Motion(clock())
+        self.feedback = Feedback()
+        self.had_feedback = False
         self.epoch = self.last_frame = clock()
         self.pose = (0, 0)
         self.gaze = (0, 0)
@@ -99,6 +102,8 @@ class PetWindow(Companion, QWidget):
             from .input_win import Receiver
             self.receiver = Receiver()
             self.receiver.pulse.connect(self.beat)
+            self.receiver.target.connect(self.beat)
+            self.receiver.disconnected.connect(lambda: self.reset_motion(revoke=True))
             self.receiver.button.connect(self.button_action)
             self.receiver.state_changed.connect(self.reset_motion)
         self.timer = QTimer(self)
@@ -154,13 +159,24 @@ class PetWindow(Companion, QWidget):
 
     def commit(self, prepared, persist=False):
         skin, image, rig = prepared
-        if rig and skin.id == "whale_live":
-            # The articulated rig has its own bounded layers. Keep a tray icon only.
-            image = image.scaled(128, 128, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        if (self.has_desk() and skin.id == self.skin.id and rig
+                and ((getattr(self.rig,"articulated",False) and not getattr(rig,"articulated",False))
+                     or (getattr(self.rig,"eyelids",None) and not getattr(rig,"eyelids",None))
+                     or (self.can_target() and not getattr(rig,"caps",None)))):
+            self.status = "素材更新不完整，保留上次画面"
+            return
+        if skin.thumbnail is not None:
+            image = skin.thumbnail
         source = QPixmap.fromImage(image)
         if source.isNull() or not source.hasAlphaChannel():
             raise RuntimeError(f"无法加载透明 PNG {skin.image}")
         self.skin, self.source, self.rig = skin, source, rig
+        if self.has_desk() and not getattr(rig,"articulated",False):
+            self.status = "缺少头部图层，使用固定头姿"
+        elif self.has_desk() and not self.can_target():
+            self.status = "缺少键位，精准模式不可用"
+        else:
+            self.status = ""
         self.setWindowIcon(QIcon(source))
         if self.tray:
             self.tray.setIcon(self.windowIcon())
@@ -170,7 +186,7 @@ class PetWindow(Companion, QWidget):
         if self.watcher and not self.hidden_by_user and not self.auto_hidden:
             self.show()
         if hasattr(self, "timer"):
-            self.reset_motion()
+            self.reset_motion(revoke=True)
 
     def refresh(self, force=False):
         if self.watcher and not (self.menu_open or self.dragged or self.deferred):
@@ -236,17 +252,33 @@ class PetWindow(Companion, QWidget):
             args, self.deferred = self.deferred, None
             self.loaded(*args)
 
-    def is_whale(self):
-        return bool(self.rig and self.skin.id == "whale_live")
+    def has_desk(self):
+        return bool(getattr(self.rig, "desk_motion", False))
+
+    def can_target(self):
+        return self.has_desk() and bool(getattr(self.rig,"caps",None))
+
+    def sample_keys(self):
+        return bool(self.panel and self.panel.preview and self.can_target())
+
+    def targeting(self):
+        return self.precise and self.zones and self.can_target()
 
     def running(self):
         blocked = self.receiver and (self.receiver.locked or self.receiver.suspended)
         return bool(self.args.demo or self.skin) and self.isVisible() and not (self.paused or self.menu_open or self.dragged or blocked or self.auto_hidden)
 
-    def reset_motion(self):
+    def reset_motion(self, revoke=False):
+        self.feedback = Feedback(self.rig.palette) if self.has_desk() else Feedback()
+        if self.panel:
+            self.panel.preview = False
+        if revoke or self.paused or self.hidden_by_user or self.auto_hidden or not self.targeting() or (
+                self.receiver and (self.receiver.locked or self.receiver.suspended)):
+            self.key_labels = False
         self.motion = Motion(clock())
         self.last_frame = clock()
-        self.face = Expression(accessory=self.decor, mood="shy" if self.dragged and not self.paused else "idle")
+        self.face = Expression(accessory=self.decor, precise=self.targeting(),
+                               mood="shy" if self.dragged and not self.paused else "idle")
         self.pose = self.gaze = (0, 0)
         self.last_key = self.last_mouse = -10000
         self.mouse_subscription(False)
@@ -255,11 +287,13 @@ class PetWindow(Companion, QWidget):
             self.silence()
         self.update()
         if self.receiver:
-            self.receiver.zoned = self.zones and self.is_whale()
+            self.receiver.zoned = self.zones and self.has_desk()
+            self.receiver.precise = self.targeting()
             try:
                 self.receiver.enable(bool(self.running() and self.rig and self.key_enabled))
             except OSError as exc:
                 self.key_enabled = False
+                self.key_labels = False
                 self.save("keyboard", False)
                 self.input_error = "启动失败，请重试或检查系统权限"
                 if not (self.panel and self.panel.isVisible()):
@@ -269,11 +303,20 @@ class PetWindow(Companion, QWidget):
         else:
             self.timer.stop()
 
-    def beat(self, zone=-1):
+    def stroke(self, now, zone, target=None):
+        region = zone if zone is not None and 0 <= zone <= 6 and self.zones and self.has_desk() else None
+        if self.targeting() and target in self.rig.caps and region is not None:
+            self.feedback.strike(now,target,self.key_labels)
+        else:
+            target = None
+        self.motion.beat(now,region,target)
+
+    def beat(self, zone=-1, target=None):
+        if self.panel and self.panel.preview:
+            return
         if self.running() and (self.rig or self.args.demo):
             self.last_key = clock()
-            region = zone if 0 <= zone <= 6 and self.zones and self.is_whale() else None
-            self.motion.beat(self.last_key, region)
+            self.stroke(self.last_key, zone, target)
             self.tap_sound(self.last_key)
             if self.motion.streak == 42:
                 self.say(4)
@@ -282,16 +325,18 @@ class PetWindow(Companion, QWidget):
     def cursor_delta(self):
         point = QCursor.pos()
         w, h = self.rig.size
-        scale = (219 if self.is_whale() else 226) / max(w, h)
+        scale = (219 if self.has_desk() else 226) / max(w, h)
         x, y = self.rig.center
         center = QPoint(round((120 + (x-w/2)*scale)*self.width()/240),
                         round((234 + (y-h)*scale)*self.width()/240))
         return point, point - self.mapToGlobal(center), self.width()*226/240
 
     def button_action(self, button):
+        if self.panel and self.panel.preview:
+            return
         if self.running() and self.rig and self.buttons_link:
             _, delta, width = self.cursor_delta()
-            if (button <= 2 or self.is_whale()) and QPoint.dotProduct(delta, delta) <= (.75 * width)**2:
+            if (button <= 2 or self.has_desk()) and QPoint.dotProduct(delta, delta) <= (.75 * width)**2:
                 self.motion.mouse(clock(), button)
                 self.frame()
 
@@ -307,9 +352,9 @@ class PetWindow(Companion, QWidget):
         if self.args.demo:
             if t // 300 != self.demo_index:
                 self.demo_index = t // 300
-                self.motion.beat(now, (0, 2, 4, 5, 6)[self.demo_index%5] if self.is_whale() else None)
+                self.motion.beat(now, (0, 2, 4, 5, 6)[self.demo_index%5] if self.has_desk() else None)
             gaze = self.motion.look(360*cos(t/750), 240*sin(t/750), 240, dt)
-        elif self.rig and (self.pointer or self.buttons_link):
+        elif self.rig and (self.pointer or self.buttons_link) and not (self.panel and self.panel.preview):
             point, delta, width = self.cursor_delta()
             if self.pointer:
                 previous = self.motion.cursor
@@ -326,15 +371,18 @@ class PetWindow(Companion, QWidget):
         pose = self.motion.pose(now)
         gaze = tuple(round(x, 3) for x in gaze)
         face = self.motion.expression(now, dt, self.key_enabled or self.pointer or self.buttons_link,
-                                      self.is_whale(), self.quiet)
+                                      self.has_desk(), self.quiet, self.rebound)
         if face.lean > 0 and self.motion.cursor is None and not self.args.demo:
             gaze = (0, round(face.lean * .64, 2))
-        if self.decor:
-            face = replace(face,accessory=True)
-        if (pose, gaze, face) != (self.pose, self.gaze, self.face):
+        feedback = self.feedback.advance(now,self.quiet)
+        if self.decor or self.targeting() or self.sample_keys():
+            face = replace(face,accessory=self.decor, precise=self.targeting() or self.sample_keys(),
+                           flash=self.feedback.flash[0] if self.feedback.flash else None)
+        if feedback or self.had_feedback or (pose, gaze, face) != (self.pose, self.gaze, self.face):
             self.pose, self.gaze, self.face = pose, gaze, face
             self.update()
-        active = (self.args.demo or any(pose) or face.lids != "open" or face.mouse or
+        self.had_feedback = feedback
+        active = (feedback or self.args.demo or any(pose) or face.lids != "open" or face.mouse or
                   face.wheel or .01 <= face.grip < 1 or
                   self.motion.pending is not None or
                   (self.motion.cursor is not None and now-self.motion.moved < 250))
@@ -361,6 +409,8 @@ class PetWindow(Companion, QWidget):
     def draw_pet(self, p):
         if self.rig:
             self.rig.paint(p, self.pose, self.gaze, self.face)
+            if self.sample_keys() or (self.key_labels and self.targeting()):
+                self.feedback.draw(p,self.rig.caps,self.last_frame,self.quiet,self.width())
         elif self.args.demo:
             draw_demo(p, self.pose, self.gaze)
         elif self.skin:
@@ -414,7 +464,7 @@ class PetWindow(Companion, QWidget):
             self.touch()
 
     def wheelEvent(self, event):
-        if self.fixed or (self.buttons_link and self.is_whale() and
+        if self.fixed or (self.buttons_link and self.has_desk() and
                           not event.modifiers() & Qt.ControlModifier):
             return
         self.resize_pet(self.width() + (12 if event.angleDelta().y() > 0 else -12))
@@ -463,12 +513,14 @@ class PetWindow(Companion, QWidget):
             key.setEnabled(bool(self.receiver and self.rig))
             key.setCheckable(True)
             key.setChecked(bool(self.rig and self.key_enabled))
+            rhythm = menu.addAction("仅跟节奏")
+            rhythm.setEnabled(self.has_desk() and self.zones)
             pointer = menu.addAction("靠近时跟随光标")
             pointer.setCheckable(True)
             pointer.setEnabled(bool(self.rig))
             pointer.setChecked(bool(self.rig and self.pointer))
         else:
-            key = pointer = reload_action = None
+            key = pointer = reload_action = rhythm = None
         sound = menu.addAction("中文语音") if not self.test else None
         if sound:
             sound.setCheckable(True)
@@ -500,12 +552,16 @@ class PetWindow(Companion, QWidget):
                 self.choose(choices[result])
             elif result == reload_action:
                 self.refresh(True)
+            elif result == rhythm:
+                self.typing_mode(0)
             elif result == key:
                 self.key_enabled = not self.key_enabled and QMessageBox.question(
                     self, "启用后台敲击反馈？",
-                    "在其他程序输入（包括密码）时也会触发动作。大飞鱼可按区域落手，"
-                    "可在设置里关闭分区。不会记录输入内容。可右键暂停。"
+                    "输入密码时也会触发动作。精准模式会显示按键位置。"
+                    "不保存输入内容。可右键切换到仅跟节奏。"
                 ) == QMessageBox.Yes
+                if not self.key_enabled:
+                    self.key_labels = False
                 self.input_error = ""
                 self.save("keyboard", self.key_enabled)
             elif result == pointer:

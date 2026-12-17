@@ -240,8 +240,8 @@ def test_zoned_input_and_rhythm_only(pet, monkeypatch):
         now += 45
         w.frame()
         return w.pose, w.face.zones
-    assert tap(30) == tap(30) == ((1,0),(0,4))
-    assert tap(38) == ((0,1),(1,4))
+    assert tap(30) == tap(30) == ((0,1),(1,5))
+    assert tap(38) == ((1,0),(1,4))
     assert tap(57) == ((0,1),(1,6))
     w.option("zones",False)
     assert not w.receiver.zoned
@@ -250,6 +250,309 @@ def test_zoned_input_and_rhythm_only(pet, monkeypatch):
     w.option("zones",True)
     w.change(next(s for s in w.skins if s.id=="kimi_live"))
     assert not w.receiver.zoned
+
+
+def test_keyboard_faces_the_pet(pet):
+    from ds_km_pet.input_win import keyboard_zone
+    from ds_km_pet.keycaps import LABELS
+    caps = pet.rig.caps
+    # Screen Y grows toward the viewer. Near the pet, the keyboard is narrower.
+    assert caps[57].y < caps[44].y < caps[30].y < caps[16].y < caps[2].y
+    assert caps[44].width < caps[2].width
+    assert caps[28].x < caps[38].x < caps[31].x < caps[30].x
+    assert caps[14].x < caps[11].x < caps[2].x
+    for first, labels in ((2,"1234567890"),(16,"QWERTYUIOP"),(30,"ASDFGHJKL"),(44,"ZXCVBNM")):
+        codes = range(first,first+len(labels))
+        assert "".join(LABELS[k] for k in codes) == labels
+        assert all(caps[k].x > caps[k+1].x for k in codes[:-1])
+    for scan,side in ((30,1),(31,1),(38,0),(28,0),(14,0),(2,1),(11,0),(57,1)):
+        m = Motion()
+        m.beat(0,keyboard_zone(scan,0),scan)
+        assert m.pose(45)[side]==1 and m.targets[side]==scan
+
+    # Check the rendered key bed itself. A rotated cap table alone would
+    # leave the original spacebar on the viewer's side.
+    board = pet.rig.board
+    space = caps[57]
+    for x in (-95,0,95):
+        column = round(space.x+x)-307
+        assert board.pixelColor(column,round(space.y)-1108).name()=="#78d9fc"
+        assert board.pixelColor(column,round(caps[2].y)-1108).name()!="#78d9fc"
+
+
+def test_precise_packets_and_lifetime(pet,monkeypatch):
+    from ds_km_pet.input_win import Packet
+    from ds_km_pet.keycaps import LABELS
+    w = pet
+    w.panel.close()
+    w.typing_mode(2)
+    assert not w.receiver.active and not w.key_labels
+    assert len(set(w.rig.caps.values())) == len(LABELS) == 39
+    assert w.rig.caps[30].x > w.rig.caps[31].x
+    w.option("keyboard",True)
+    w.option("key_labels",True)
+    now = clock()
+    monkeypatch.setattr("ds_km_pet.qt_window.clock", lambda: now)
+    monkeypatch.setattr(w.receiver,"supported_layout",lambda:True)
+    def tap(scan,flags=0):
+        p = Packet()
+        p.header.kind,p.scan,p.flags = 1,scan,flags
+        w.receiver.accept(p)
+        w.receiver.accept(p)
+        p.flags |= 1
+        w.receiver.accept(p)
+    tap(30)
+    assert w.face.targets == (None,30) and w.motion.streak == 1
+    now += 20
+    tap(31)
+    assert w.face.flash == 31 and w.face.targets == (None,30)
+    assert list(w.feedback.labels)==[30,31]
+    for key in (30,38,57,28,14):
+        now += 85
+        tap(key)
+        assert len(w.feedback.labels) <= 3
+    assert list(w.feedback.labels)==[57,28,14]
+    now += 500
+    w.frame()
+    assert not w.feedback.labels and not w.feedback.flash
+    assert w.face.targets == (None,None) and not w.motion.pending_target
+    tap(28,2)
+    tap(1)
+    monkeypatch.setattr(w.receiver,"supported_layout",lambda:False)
+    tap(30)
+    assert not w.feedback.labels and not w.feedback.flash
+    data = json.loads(w.settings.path.read_text())
+    assert data["keyboard_regions"] and data["whale_precise"]
+    assert not any(k in data for k in ("key_labels","targets","labels","flash"))
+
+
+@pytest.mark.parametrize("config,expected", [
+    ({"keyboard_enabled":False,"keyboard_regions":False},(False,False,False)),
+    ({"keyboard_enabled":True},(True,False,False)),
+    ({"keyboard_enabled":True,"keyboard_regions":True},(True,True,False)),
+    ({"keyboard_enabled":True,"keyboard_regions":False,"whale_precise":True},(True,False,False)),
+    ({"keyboard_enabled":True,"keyboard_regions":True,"whale_precise":True},(True,True,True)),
+])
+def test_upgrade_keeps_authorization_and_mode(app,tmp_path,monkeypatch,config,expected):
+    from ds_km_pet.input_win import Receiver
+    monkeypatch.setenv("LOCALAPPDATA",str(tmp_path))
+    monkeypatch.setattr(QSystemTrayIcon,"isSystemTrayAvailable",lambda:False)
+    monkeypatch.setattr(Receiver,"_register",lambda *args:None)
+    folder = tmp_path/"ds-KM-pet"
+    folder.mkdir()
+    (folder/"settings.json").write_text(json.dumps(dict(schema=1,**config)))
+    w = PetWindow(ROOT,catalog(ROOT)[0],Namespace(demo=False,smoke_test=False,skin=None))
+    try:
+        w.show()
+        w.reset_motion()
+        assert (w.receiver.active,w.receiver.zoned,w.receiver.precise)==expected
+        assert not w.key_labels and not w.feedback.labels
+        assert w.rebound
+    finally:
+        w.close()
+        app.processEvents()
+
+
+def test_precise_all_keys_fast_then_rhythm(pet,monkeypatch):
+    from ds_km_pet.input_win import Packet
+    from ds_km_pet.keycaps import LABELS
+    w = pet
+    w.panel.close()
+    w.typing_mode(2)
+    w.option("keyboard",True)
+    w.option("key_labels",True)
+    now = clock()
+    monkeypatch.setattr("ds_km_pet.qt_window.clock",lambda:now)
+    monkeypatch.setattr(w.receiver,"supported_layout",lambda:True)
+    packet = Packet()
+    packet.header.kind = 1
+    for interval in (200,125,50,20):
+        for scan in LABELS:
+            now += interval
+            packet.scan,packet.flags = scan,0
+            w.receiver.accept(packet)
+            packet.flags = 1
+            w.receiver.accept(packet)
+            assert w.face.flash==scan and list(w.feedback.labels)[-1]==scan
+            assert len(w.feedback.labels)<=3
+            if interval>=125:
+                assert scan in w.face.targets
+        now += 600
+        w.frame()
+        assert not w.feedback.labels and not w.feedback.flash and w.face.targets==(None,None)
+        assert w.motion.pending is None
+    w.typing_mode(0)
+    for scan in (30,31):
+        packet.scan,packet.flags = scan,0
+        now += 150
+        w.receiver.accept(packet)
+        assert w.face.targets==(None,None) and not w.feedback.labels and not w.face.flash
+
+
+def test_preview_isolates_prior_pending_key_and_real_input(pet,monkeypatch):
+    w = pet
+    w.typing_mode(2)
+    w.option("keyboard",True)
+    w.option("key_labels",True)
+    now = clock()
+    monkeypatch.setattr("ds_km_pet.qt_window.clock",lambda:now)
+    monkeypatch.setattr("ds_km_pet.companion.clock",lambda:now)
+    w.receiver.target.emit(5,14)
+    now += 35
+    w.receiver.target.emit(4,38)
+    assert w.motion.pending_target==38
+    w.panel.demo()
+    assert w.motion.pending_target is None and not w.feedback.labels
+    w.receiver.target.emit(5,14)
+    QTest.qWait(35)
+    assert list(w.feedback.labels)==[30] and w.last_key<0
+    assert w.face.targets==(None,30)
+
+
+@pytest.mark.parametrize("event",["lock","suspend","pause","hidden","disconnect","skin","off","rhythm"])
+def test_precise_clear(pet,event):
+    w = pet
+    w.panel.close()
+    w.typing_mode(2)
+    w.option("keyboard",True)
+    w.option("key_labels",True)
+    w.beat(0,30)
+    assert w.feedback.labels and w.face.flash
+    if event in ("lock","suspend"):
+        attr = "locked" if event=="lock" else "suspended"
+        for state in (True,False):
+            setattr(w.receiver,attr,state)
+            w.receiver.state_changed.emit()
+    elif event=="pause":
+        w.toggle_pause()
+        w.toggle_pause()
+    elif event=="hidden":
+        w.auto_hidden = True
+        w.reset_motion()
+    elif event=="disconnect":
+        w.receiver.disconnected.emit()
+    elif event=="skin":
+        for name in ("kimi_live","whale_live"):
+            w.change(next(s for s in w.skins if s.id==name))
+            assert w.receiver.precise == (name=="whale_live")
+    elif event=="off":
+        w.option("keyboard",False)
+    else:
+        w.typing_mode(0)
+        assert not w.receiver.zoned and not w.receiver.precise
+    assert not w.key_labels and not w.feedback.labels and not w.feedback.flash
+    assert w.motion.pending_target is None and w.face.targets == (None,None)
+
+
+@pytest.mark.parametrize("name", ["whale_live","claude_live","gpt_live","kimi_music_live"])
+def test_desk_preview_without_live_labels(pet,name):
+    w = pet
+    w.change(next(s for s in w.skins if s.id == name))
+    w.typing_mode(0)
+    w.panel.refresh()
+    assert w.can_target() and w.panel.labels_row.isVisible()
+    assert not w.panel.switches["key_labels"].isEnabled()
+    w.panel.demo()
+    QTest.qWait(60)
+    assert w.sample_keys() and 30 in w.feedback.labels
+    assert w.face.precise and w.face.targets == (None,30)
+    assert not (w.targeting() or w.key_labels or w.receiver.precise or w.receiver.active)
+    assert not w.grab().isNull()
+    w.panel.hide()
+    assert not w.sample_keys()
+    w.reset_motion()
+    w.beat(0,30)
+    assert not w.feedback.labels and w.face.flash is None
+    w.typing_mode(2)
+    w.option("key_labels",True)
+    w.beat(4,38)
+    assert w.face.targets==(38,None) and list(w.feedback.labels)==[38]
+    caps = w.rig.caps
+    assert caps[30].x>caps[38].x and caps[57].y<caps[2].y
+    assert w.rig.board.pixelColor(round(caps[57].x)-307,round(caps[57].y)-1108).name()==w.rig.palette.space
+
+
+def test_precise_preview_and_prompts(pet,monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    w = pet
+    monkeypatch.setattr(QMessageBox,"question",lambda *args:QMessageBox.No)
+    w.panel.modes.button(2).click()
+    assert not w.precise
+    monkeypatch.setattr(QMessageBox,"question",lambda *args:QMessageBox.Yes)
+    w.panel.modes.button(2).click()
+    w.panel.switches["key_labels"].click()
+    assert w.targeting() and w.key_labels
+    w.panel.demo()
+    QTest.qWait(50)
+    assert w.feedback.labels and w.last_key<0 and not w.receiver.active
+    w.panel.switches["key_labels"].click()
+    assert not w.feedback.labels and w.targeting()
+    w.option("rebound",False)
+    assert Settings(w.settings.path.parent).get("rebound",True,240) is False
+
+
+@pytest.mark.parametrize("file",["head.json","keyboard.json","lids.json"])
+def test_whale_partial_rig_fallback(pet,tmp_path,file):
+    import shutil
+    from ds_km_pet.skins import read_skin
+    folder = tmp_path/"whale_live"
+    shutil.copytree(ROOT/"whale_live",folder)
+    (folder/file).write_text('{"schema":1,"canvas":[1,2]}')
+    prepared = read_skin(folder)
+    assert prepared[0].interactive
+    assert prepared[2].articulated == (file!="head.json")
+    assert bool(prepared[2].caps) == (file!="keyboard.json")
+    assert bool(prepared[2].eyelids) == (file!="lids.json")
+    old = pet.rig
+    pet.commit(prepared)
+    assert pet.rig is old
+
+
+def test_whale_parts_and_missing_atlas(pet,tmp_path):
+    import shutil
+    from ds_km_pet.skins import read_skin
+    from ds_km_pet.whale_parts import GROUPS
+    rig = pet.rig
+    assert set(rig.parts.sprites) == {k for group in GROUPS.values() for k in group}
+    assert not hasattr(rig, "base")
+    assert sum(img.sizeInBytes() for img in rig.parts.sprites.values()) < 2*1024**2
+    for sprite in rig.parts.sprites.values():
+        assert sprite.hasAlphaChannel()
+        assert sprite.pixelColor(0,0).alpha() < 10
+        # The two curled locks have a transparent opening through the middle.
+        assert any(sprite.pixelColor(x,sprite.height()//2).alpha() > 180
+                   for x in range(0,sprite.width(),8))
+    folder = tmp_path/"whale_live"
+    shutil.copytree(ROOT/"whale_live",folder,ignore=shutil.ignore_patterns("arms.png"))
+    skin, _, fallback = read_skin(folder)
+    assert skin.interactive and fallback.parts is None
+    assert fallback.articulated and fallback.caps and hasattr(fallback, "base")
+
+
+def test_labels_preserve_transparent_pixels(pet):
+    from PySide6.QtGui import QImage,QPainter
+    w = pet
+    w.panel.close()
+    w.typing_mode(2)
+    w.option("key_labels",True)
+    for width in (168,240,384):
+        w.resize_pet(width)
+        image = QImage(width,width,QImage.Format_ARGB32_Premultiplied)
+        image.fill(0)
+        p = QPainter(image)
+        p.scale(width/240,width/240)
+        w.draw_pet(p)
+        p.end()
+        before = image.copy()
+        for target in (30,31,57):
+            w.feedback.strike(w.last_frame,target,True)
+        p = QPainter(image)
+        p.scale(width/240,width/240)
+        w.feedback.draw(p,w.rig.caps,w.last_frame,False,width)
+        p.end()
+        assert image != before
+        assert image.convertToFormat(QImage.Format_Alpha8)==before.convertToFormat(QImage.Format_Alpha8)
+        w.feedback.labels.clear()
 
 
 def test_button_packet_edges(pet):
