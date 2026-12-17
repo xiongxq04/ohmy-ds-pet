@@ -47,6 +47,7 @@ foreach ($id in $packs) {
 }
 Copy-Item -LiteralPath '皮肤包说明_v1.md','使用说明_v3.md' -Destination $app
 Copy-Item -LiteralPath 'voice' -Destination $app -Recurse
+Copy-Item -LiteralPath 'accessories' -Destination $app -Recurse
 @('@echo off','start "" "%~dp0ds-KM-pet.exe" --demo') | Set-Content -Encoding ascii -LiteralPath "$app\演示.cmd"
 $pythonRoot = & $py -c 'import sys; print(sys.base_prefix)'
 if (Test-Path -LiteralPath "$pythonRoot\LICENSE_PYTHON.txt") {
@@ -79,7 +80,7 @@ if ($WithSingleFile) {
     # Reuse the curated payload, excluding the onedir runtime and launcher.
     & $py -m PyInstaller @common --onefile --name $stem --add-data "$app\assets:assets" `
         --add-data "$app\licenses:licenses" --add-data "$app\皮肤包说明_v1.md:." `
-        --add-data "$app\voice:voice" --add-data "$app\使用说明_v3.md:." packaging\entry.py
+        --add-data "$app\accessories:accessories" --add-data "$app\voice:voice" --add-data "$app\使用说明_v3.md:." packaging\entry.py
     if ($LASTEXITCODE) { throw 'Single-file build failed' }
     Copy-Item -LiteralPath "$base\$stem.exe" -Destination $verify
     Test-PetBundle "$verify\$stem.exe" "$report\singlefile.log"

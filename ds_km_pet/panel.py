@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
     QLabel, QSlider, QStackedWidget, QScrollArea, QToolButton, QButtonGroup, QMessageBox,
 )
 from .reactions import sparkle
+from .hairpins import BRANDS, EMPTY, artwork, recommended
 
 
 STYLE = """
@@ -154,13 +155,14 @@ class Panel(QWidget):
         content = QVBoxLayout(right)
         content.setContentsMargins(18,16,18,12)
         tabs = QHBoxLayout()
+        tabs.setSpacing(2)
         self.group = QButtonGroup(self)
         self.stack = QStackedWidget()
         content.addLayout(tabs)
         content.addWidget(self.stack,1)
         self.switches = {}
         self.hints = {}
-        for i,title in enumerate(("互动设置","角色库","桌面显示","陪伴偏好")):
+        for i,title in enumerate(("互动设置","角色库","桌面显示","陪伴偏好","发卡")):
             tab = button(title,lambda n=i:self.stack.setCurrentIndex(n),"tab")
             tab.setCheckable(True)
             self.group.addButton(tab, i)
@@ -230,6 +232,7 @@ class Panel(QWidget):
         self.row(box,"quiet","减少动效","减少歪头、起伏和待机动作")
         self.row(box,"rebound","停手抬头","停手后轻轻抬头，再自然回正")
         self.row(box,"avoid","全屏避让","同屏全屏时收起并静音，结束后恢复")
+        self.stack.addWidget(self.hairpin_page())
         footer = QHBoxLayout()
         self.exit = button("退出程序",pet.close,"danger")
         self.hide_pet = button("",pet.toggle_hidden)
@@ -243,6 +246,49 @@ class Panel(QWidget):
         self.refresh_timer = QTimer(self)
         self.refresh_timer.timeout.connect(self.refresh)
         self.refresh()
+
+    def hairpin_page(self):
+        page = QWidget()
+        box = QVBoxLayout(page)
+        box.setContentsMargins(3, 10, 3, 3)
+        box.addWidget(label("两侧可自由搭配，每个角色单独保存。"))
+        self.pin_tiles = {}
+        for side, title in enumerate(("画面左侧", "画面右侧")):
+            box.addStretch()
+            box.addWidget(label(title, "row"))
+            row = QHBoxLayout()
+            row.setSpacing(5)
+            for key, name in [*BRANDS.items(), ("", "不戴")]:
+                tile = QToolButton()
+                tile.setText(name)
+                tile.setAccessibleName(title + " " + name)
+                tile.setCheckable(True)
+                tile.setCursor(Qt.PointingHandCursor)
+                tile.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+                tile.setFixedSize(78, 81)
+                if key:
+                    icon = QPixmap.fromImage(artwork(key, side))
+                    tile.setIcon(QIcon(icon))
+                    tile.setIconSize(QSize(66, 41))
+                    if icon.isNull():
+                        tile.setEnabled(False)
+                        tile.setToolTip("发卡图片缺失")
+                tile.clicked.connect(lambda checked=False, i=side, k=key: self.pick_pin(i, k))
+                row.addWidget(tile)
+                self.pin_tiles[side, key] = tile
+            box.addLayout(row)
+        box.addStretch()
+        actions = QHBoxLayout()
+        actions.addWidget(button("交换左右", lambda: self.pet.wear(self.pet.pins[::-1])))
+        actions.addWidget(button("全部摘下", lambda: self.pet.wear(EMPTY)))
+        actions.addWidget(button("恢复默认", lambda: self.pet.wear(recommended(self.pet.skin.id))))
+        box.addLayout(actions)
+        return page
+
+    def pick_pin(self, side, brand):
+        pins = list(self.pet.pins)
+        pins[side] = brand
+        self.pet.wear(pins)
 
     def select_mode(self,mode):
         if self.pet.targeting() and mode == 2:
@@ -318,6 +364,9 @@ class Panel(QWidget):
     def refresh(self):
         w = self.pet
         live = bool(w.rig)
+        self.stack.widget(4).setEnabled(bool(w.skin))
+        for (side, key), tile in self.pin_tiles.items():
+            tile.setChecked(w.pins[side] == key)
         if self.stack.currentIndex() == 1:
             if self.listed != w.skins:
                 self.wardrobe()

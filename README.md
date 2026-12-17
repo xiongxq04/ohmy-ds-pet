@@ -15,7 +15,11 @@ Windows x64 键鼠互动桌宠。当前源码提供 5 款互动角色和 9 款�
 
 ## 源码中的分层角色
 
-现有 rc.3 成品仍使用[旧素材](docs/whale-preview_v0.3.1-rc.3.gif)。以下预览来自当前源码。
+在「角色库」选择角色，进入「发卡」分别设置画面左、右两侧。每个角色都会记住自己的搭配。ZIP 版需保留 `accessories/`。透明标志、发卡与来源说明见 [accessories](accessories/)。
+
+![各角色佩戴品牌发卡效果](docs/hairpins_v0.4.0.png)
+
+[双侧混搭与交换演示](docs/hairpins_v0.4.0.gif) · [发卡设置面板](docs/hairpins-panel_v0.4.0.png) · 使用 `python -m tools.preview_desks --hairpins` 可重新录制演示。
 
 ![Claude 橙发学者、GPT 守护龙女与 Kimi 音之少女](docs/desk-trio.png)
 

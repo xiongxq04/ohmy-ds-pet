@@ -30,7 +30,7 @@ def light_keys(p, pose, centers, row, w, h, fast):
     p.restore()
 
 
-def paint_expression(p, face, center, radius):
+def paint_expression(p, face, center, radius, left_pin=False):
     p.save()
     p.translate(*center)
     p.scale(radius/25, radius/25)
@@ -76,7 +76,7 @@ def paint_expression(p, face, center, radius):
             p.drawLine(x+w,y,x,y+w)
             p.drawLine(x,y+w,x+w,y+w)
     if face.accessory:
-        p.translate(-48, -52)
+        p.translate(*((-12, -82) if left_pin else (-48, -52)))
         p.rotate(-20)
         p.setPen(QPen(QColor("#86461c"), 1.5))
         p.setBrush(QColor("#ffcd52"))

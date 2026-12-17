@@ -37,6 +37,12 @@ def main(argv=None) -> int:
         for key, error in errors.items():
             print(f"{key}: {error}", file=sys.stderr)
     if args.check_assets:
+        from .hairpins import BRANDS, artwork
+        for brand in BRANDS:
+            for side in (0, 1):
+                pin = artwork(brand, side)
+                if not pin.hasAlphaChannel() or (pin.width(), pin.height()) != (768, 464):
+                    return 2
         for skin in skins:
             if sys.stdout:
                 print(f"{skin.id}  {skin.title}")

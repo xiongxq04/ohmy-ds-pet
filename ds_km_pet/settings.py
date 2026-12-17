@@ -6,6 +6,7 @@ from time import time_ns
 
 from PySide6.QtCore import QPoint, QSettings
 from PySide6.QtWidgets import QApplication
+from .hairpins import valid_pair
 
 
 class Settings:
@@ -38,6 +39,9 @@ class Settings:
                         raise ValueError("开关异常")
                 self.data.update({k: raw[k] for k in (*self.names.values(), "screen", "scale",
                                                        "bottom_center") if k in raw})
+                pins = raw.get("hairpins")
+                if isinstance(pins, dict):
+                    self.data["hairpins"] = {k: tuple(v) for k, v in pins.items() if valid_pair(v)}
             elif (directory / "desktop.ini").exists():
                 old = QSettings(str(directory / "desktop.ini"), QSettings.IniFormat)
                 for k in ("skin", "top", "pointer", "keyboard"):
@@ -55,6 +59,8 @@ class Settings:
     def get(self, key, default, width):
         if key == "width":
             return round(240 * self.data.get("scale", 1))
+        if key == "hairpins":
+            return self.data.get(key, default)
         if key == "pos":
             coords = self.data.get("bottom_center")
             for screen in QApplication.screens():
@@ -66,7 +72,9 @@ class Settings:
         return self.data.get(self.names[key], default)
 
     def set(self, key, value, window=None):
-        if key == "width":
+        if key == "hairpins":
+            self.data[key] = dict(value)
+        elif key == "width":
             self.data["scale"] = min(1.6, max(.7, value/240))
         elif key == "pos":
             screen = window.screen()

@@ -175,6 +175,57 @@ def test_control_panel_options(pet):
     assert w.fixed and not w.panel.switches["through"].isEnabled()
 
 
+def test_hairpins_follow_skin_and_persist(pet):
+    pet.panel.group.button(4).click()
+    tiles = pet.panel.pin_tiles
+    pet.change(next(s for s in pet.skins if s.id == "gpt_live"))
+    assert pet.pins == ("gpt", "")
+    tiles[0, "claude"].click()
+    tiles[1, "kimi"].click()
+    assert pet.pins == ("claude", "kimi")
+    from PySide6.QtWidgets import QPushButton
+    actions = {b.text(): b for b in pet.panel.stack.currentWidget().findChildren(QPushButton)}
+    actions["交换左右"].click()
+    assert pet.pins == ("kimi", "claude")
+    pet.change(next(s for s in pet.skins if s.id == "fox"))
+    assert pet.pins == ("", "")
+    tiles[0, "gpt"].click()
+    assert pet.pins == ("gpt", "")
+    pet.change(next(s for s in pet.skins if s.id == "gpt_live"))
+    assert pet.pins == ("kimi", "claude")
+    actions["全部摘下"].click()
+    saved = Settings(pet.settings.path.parent).get("hairpins", {}, 240)
+    assert saved == {"fox": ("gpt", ""), "gpt_live": ("", "")}
+    actions["恢复默认"].click()
+    assert pet.pins == ("gpt", "")
+
+
+def test_invalid_hairpin_ignored_without_reset(tmp_path):
+    data = {"schema": 1, "skin_id": "fox", "hairpins": {
+        "fox": ["kimi", ""], "bad": ["../../x", ""], "broken": [[], 42]}}
+    (tmp_path / "settings.json").write_text(json.dumps(data))
+    stored = Settings(tmp_path)
+    assert stored.get("skin", None, 240) == "fox"
+    assert stored.get("hairpins", {}, 240) == {"fox": ("kimi", "")}
+
+
+def test_all_hairpin_combinations(pet):
+    from itertools import product
+    from ds_km_pet.hairpins import BRANDS, FITTINGS
+    pet.option("paused", True)
+    for skin in pet.skins:
+        if skin.id not in FITTINGS:
+            continue
+        pet.change(skin)
+        pet.face = Expression(tilt=4, lift=6, accessory=True)
+        frames = set()
+        for pins in product(("", *BRANDS), repeat=2):
+            pet.wear(pins)
+            frame = pet.grab().toImage()
+            frames.add(hash(bytes(frame.constBits())))
+        assert len(frames) == 16, skin.id
+
+
 def test_receiving_error_is_visible(pet,monkeypatch):
     def fail(enabled):
         if enabled:

@@ -4,6 +4,7 @@ from PySide6.QtCore import Qt, QPointF, QRectF
 from PySide6.QtGui import QImage, QPainter, QColor, QPainterPath, QPen, QLinearGradient
 
 from .reactions import paint_expression
+from .hairpins import EMPTY, draw_pins
 from .keycaps import Palette, keybed
 
 
@@ -214,7 +215,7 @@ class Whale:
             p.setBrush(QColor("#ff858e"))
             p.drawPath(path(570, 733, (589, 724, 624, 724, 643, 733), (640, 792, 575, 792, 570, 733)))
 
-    def paint(self, p, pose, gaze, face):
+    def paint(self, p, pose, gaze, face, skin_id="", pins=EMPTY):
         def part(region, dx=0, dy=0, degrees=0, pivot=(606, 814)):
             p.save()
             p.translate(pivot[0]+dx, pivot[1]+dy)
@@ -225,7 +226,8 @@ class Whale:
 
         p.save()
         scale = 219 / self.size[0]
-        p.translate(120 - 219/2, 234 - 219)
+        origin = (120 - 219/2, 234 - 219)
+        p.translate(*origin)
         p.scale(scale, scale)
         p.setPen(Qt.NoPen)
         mobile = self.articulated and not face.quiet
@@ -265,7 +267,8 @@ class Whale:
         p.rotate(turn)
         p.translate(-606, -814)
         self.paint_head(p, part, mobile, gaze, face)
-        paint_expression(p, face, self.center, 121)
+        draw_pins(p, skin_id, pins, origin, scale)
+        paint_expression(p, face, self.center, 121, bool(pins[0]))
         p.restore()
         p.setPen(Qt.NoPen)
         grip = face.grip if face.returning else face.grip * (1 - pose[1])

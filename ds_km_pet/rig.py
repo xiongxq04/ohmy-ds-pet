@@ -5,6 +5,7 @@ from math import isfinite
 from pathlib import Path
 
 from PIL import Image
+from .hairpins import EMPTY, draw_pins
 from .reactions import light_keys, paint_expression
 from PySide6.QtCore import QPointF, Qt, QRectF
 from PySide6.QtGui import QImage, QPainter
@@ -65,7 +66,7 @@ class Rig:
     travel: tuple
     layers: dict
 
-    def paint(self, p, pose, gaze, face):
+    def paint(self, p, pose, gaze, face, skin_id="", pins=EMPTY):
         def layer(name, dy=0):
             pos, image = self.layers[name]
             p.drawImage(pos + QPointF(0, dy), image)
@@ -73,7 +74,8 @@ class Rig:
         p.save()
         w, h = self.size
         scale = 226 / max(w, h)
-        p.translate(120 - w*scale/2, 234 - h*scale)
+        origin = (120 - w*scale/2, 234 - h*scale)
+        p.translate(*origin)
         p.scale(scale, scale)
         lift = -face.lift / scale
         layer("body", lift/2)
@@ -89,13 +91,13 @@ class Rig:
         layer("eyes_" + face.lids)
         if face.lids == "open":
             pos, mask = self.layers["eye_mask"]
-            origin, pupils = self.layers["pupils"]
+            pupil_pos, pupils = self.layers["pupils"]
             eyes = QImage(mask.size(), QImage.Format_ARGB32_Premultiplied)
             eyes.fill(0)
             q = QPainter(eyes)
             q.setRenderHint(QPainter.SmoothPixmapTransform)
             shift = QPointF(gaze[0]*self.travel[0], gaze[1]*self.travel[1])
-            q.drawImage(origin - pos + shift, pupils)
+            q.drawImage(pupil_pos - pos + shift, pupils)
             q.setCompositionMode(QPainter.CompositionMode_DestinationIn)
             q.drawImage(0, 0, mask)
             q.end()
@@ -108,7 +110,8 @@ class Rig:
             p.setClipRect(QRectF(0, 0, w/2, h))
             layer("eyes_closed")
             p.restore()
-        paint_expression(p, face, self.center, w*.12)
+        draw_pins(p, skin_id, pins, origin, scale)
+        paint_expression(p, face, self.center, w*.12, bool(pins[0]))
         p.restore()
         layer("desk")
         light_keys(p, pose, (w*.354,w*.632), h*.87, w*.055, h*.028, face.fast or bool(face.mouse))

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QStyle, QSystemT
 from .app import embedded_root
 from .controller import Expression, Motion
 from .keycaps import Feedback
+from .hairpins import EMPTY, draw_pins, recommended, valid_pair
 from .settings import Settings
 from .companion import Companion, clock
 from .instance import Instance
@@ -61,6 +62,8 @@ class PetWindow(Companion, QWidget):
         self.setWindowFlags(Qt.Tool | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus)
         self.setWindowFlag(Qt.WindowStaysOnTopHint, self.pref("top", True))
         self.skin = None
+        self.outfits = self.pref("hairpins", {})
+        self.pins = EMPTY
         self.tray = None
         self.receiver = None
         self.paused = self.menu_open = self.dragged = False
@@ -171,6 +174,7 @@ class PetWindow(Companion, QWidget):
         if source.isNull() or not source.hasAlphaChannel():
             raise RuntimeError(f"无法加载透明 PNG {skin.image}")
         self.skin, self.source, self.rig = skin, source, rig
+        self.pins = self.outfits.get(skin.id, recommended(skin.id))
         if self.has_desk() and not getattr(rig,"articulated",False):
             self.status = "缺少头部图层，使用固定头姿"
         elif self.has_desk() and not self.can_target():
@@ -406,9 +410,19 @@ class PetWindow(Companion, QWidget):
         if self.panel and self.panel.isVisible():
             self.panel.stage.update()
 
+    def wear(self, pins):
+        if not self.skin or not valid_pair(pins):
+            return
+        self.pins = self.outfits[self.skin.id] = tuple(pins)
+        self.save("hairpins", self.outfits)
+        self.update()
+        if self.panel:
+            self.panel.stage.update()
+            self.panel.refresh()
+
     def draw_pet(self, p):
         if self.rig:
-            self.rig.paint(p, self.pose, self.gaze, self.face)
+            self.rig.paint(p, self.pose, self.gaze, self.face, self.skin.id, self.pins)
             if self.sample_keys() or (self.key_labels and self.targeting()):
                 self.feedback.draw(p,self.rig.caps,self.last_frame,self.quiet,self.width())
         elif self.args.demo:
@@ -417,6 +431,7 @@ class PetWindow(Companion, QWidget):
             ratio = 228 / max(self.source.width(), self.source.height())
             w, h = self.source.width()*ratio, self.source.height()*ratio
             p.drawPixmap(QRectF(120-w/2, 234-h, w, h), self.source, QRectF(self.source.rect()))
+            draw_pins(p, self.skin.id, self.pins)
             if self.face.smile:
                 p.setPen(QPen(QColor(self.skin.accent), 2))
                 p.setBrush(QColor("#ffdf83"))
