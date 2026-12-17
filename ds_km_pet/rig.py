@@ -5,7 +5,8 @@ from math import isfinite
 from pathlib import Path
 
 from PIL import Image
-from PySide6.QtCore import QPointF
+from .reactions import light_keys, paint_expression
+from PySide6.QtCore import QPointF, Qt, QRectF
 from PySide6.QtGui import QImage, QPainter
 
 
@@ -82,6 +83,9 @@ class Rig:
         p.rotate(face.tilt)
         p.translate(-x, -y)
         layer("head")
+        p.save()
+        if face.mood == "wink":
+            p.setClipRect(QRectF(w/2, 0, w/2, h))
         layer("eyes_" + face.lids)
         if face.lids == "open":
             pos, mask = self.layers["eye_mask"]
@@ -96,23 +100,33 @@ class Rig:
             q.drawImage(0, 0, mask)
             q.end()
             p.drawImage(pos, eyes)
+        p.restore()
         if face.smile and "smile" in self.layers:
             layer("smile")
+        if face.mood == "wink":
+            p.save()
+            p.setClipRect(QRectF(0, 0, w/2, h))
+            layer("eyes_closed")
+            p.restore()
+        paint_expression(p, face, self.center, w*.12)
         p.restore()
         layer("desk")
+        light_keys(p, pose, (w*.354,w*.632), h*.87, w*.055, h*.028, face.fast or bool(face.mouse))
         for side, depth in zip(("left", "right"), pose):
             start, _ = self.layers[side + "0"]
             end, _ = self.layers[side + "1"]
             index = 1 if depth > .82 else 2 if depth > .25 else 0
             pos, image = self.layers[side + str(index)]
             offset = (1-depth) * (2 if face.fast else 1 if face.typing == "hover" else 0)
+            if side == "right" and face.mouse:
+                depth = max(depth, .94)
             target = start + (end-start)*depth - QPointF(0, offset/scale)
             p.drawImage(target, image)
         layer("front")
         p.restore()
 
 
-def load_rig(folder, size):
+def load_rig(folder, size, source=None):
     path = folder / "rig.json"
     if not path.exists():
         return None
@@ -121,6 +135,11 @@ def load_rig(folder, size):
         return None
     if data.get("canvas") != list(size):
         raise ValueError("分层画布与主图不匹配")
+    if data.get("template") == "whale":
+        from .whale import Whale
+        if size != Whale.size or source is None:
+            raise ValueError("大飞鱼画布尺寸错误")
+        return Whale(source)
     head = data["head"]
     files = {k: data[k] for k in ("body", "desk", "front")}
     files["head"] = head["image"]

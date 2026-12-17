@@ -10,7 +10,10 @@ from PySide6.QtWidgets import QApplication
 
 class Settings:
     names = dict(keyboard="keyboard_enabled", pointer="gaze_enabled", top="always_on_top",
-                 through="click_through", skin="skin_id")
+                 through="click_through", skin="skin_id", speech="speech_enabled",
+                 bubbles="bubbles_enabled", fixed="position_locked", welcome="introduced",
+                 quiet="reduced_motion", paused="paused", decor="ribbon", buttons_link="mouse_clicks",
+                 zones="keyboard_regions", clack="typing_sound", avoid="hide_fullscreen")
 
     def __init__(self, directory=None):
         directory = directory or Path(os.environ.get("LOCALAPPDATA", Path.home())) / "ds-KM-pet"

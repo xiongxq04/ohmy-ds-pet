@@ -1,0 +1,5 @@
+{
+  "schema": 1, "id": "whale_live", "name": "DeepSeek", "title": "大飞鱼",
+  "order": -10, "accent": "#215BDD", "kind": "static",
+  "image": "whale.png", "anchor": [0.5, 1]
+}

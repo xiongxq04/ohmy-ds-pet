@@ -1,6 +1,8 @@
 """Validated snapshots of data-only packs and a serialized background scanner."""
 from dataclasses import dataclass
 from pathlib import Path
+import os
+import stat
 import re
 from time import sleep
 
@@ -60,7 +62,7 @@ def read_skin(folder, stamp=None):
     _, source = decode(path)
     warning = ""
     try:
-        rig = load_rig(folder, (source.width(), source.height()))
+        rig = load_rig(folder, (source.width(), source.height()), source)
     except INVALID as exc:
         warning = f"BAD_RIG {exc}"
         rig = None
@@ -113,6 +115,41 @@ def catalog(root):
         return [], {str(root): str(exc)}
 
 
+def unchanged(root, skins):
+    """Fast, metadata-only negative check. Do not hold Windows directory handles."""
+    pending = {skin.id: skin for skin in skins}
+    with os.scandir(root) as folders:
+        for folder in folders:
+            if folder.name.startswith(".") or not folder.is_dir():
+                continue
+            skin = pending.pop(folder.name, None)
+            if not skin or skin.warning or is_link(folder):
+                return False
+            files = {str(k): (size, stamp) for k, size, stamp in skin.revision}
+            directories = [""]
+            while directories:
+                prefix = directories.pop()
+                with os.scandir(os.path.join(folder.path, prefix)) as items:
+                    for item in items:
+                        if is_link(item):
+                            return False
+                        name = os.path.join(prefix, item.name)
+                        if item.is_dir():
+                            directories.append(name)
+                        elif name.lower().endswith((".json", ".png")):
+                            st = item.stat()
+                            if files.pop(name, None) != (st.st_size, st.st_mtime_ns):
+                                return False
+            if files:
+                return False
+    return not pending
+
+
+def is_link(item):
+    return item.is_symlink() or (os.name == "nt" and
+            bool(item.stat(follow_symlinks=False).st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT))
+
+
 class Watcher(QObject):
     ready = Signal(int, object)
 
@@ -135,6 +172,8 @@ class Watcher(QObject):
             try:
                 if select:
                     result = (None, {}, read_skin(self.root / target))
+                elif not force and unchanged(self.root, skins):
+                    result = (skins, {}, None)
                 else:
                     result = scan(self.root, skins, target, force, settle=True)
             except INVALID as exc:

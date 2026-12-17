@@ -1,10 +1,23 @@
 # ds-KM-pet
 
-Windows x64 键鼠互动桌宠。当前可用的是本地预览版，内置 9 款静态皮肤和 1 款分层互动皮肤 `kimi_live`。默认角色为大飞鱼，后台敲击和视线跟随默认关闭。
+Windows x64 键鼠互动桌宠。v0.2.0-rc.2 提供大飞鱼、月奏两款互动角色和 9 款静态插画。新用户默认看到大飞鱼和启动面板，鼠标靠近时角色才会跟随。后台键盘、左右键同步、中文语音单独选择。
 
-[使用说明](使用说明_v2.md) · [当前看板与验收结果](docs/项目看板_v1.md) · [开发与发布流程](CONTRIBUTING.md) · [变更记录](CHANGELOG.md)
+[使用说明](使用说明_v3.md) · [近距离互动与资源实测](docs/近距离互动与资源实测_v0.2.md) · [当前看板与验收结果](docs/项目看板_v1.md) · [开发与发布流程](CONTRIBUTING.md) · [变更记录](CHANGELOG.md)
 
-## 启动和检查
+## Windows 免安装启动
+
+本地生成的成品放在 `dist/`。两种版本任选其一，均可离线运行，目标电脑无需安装 Python 或 uv。
+
+- **直接使用**。双击带版本号的 `ds-KM-pet_win64_*.exe`，等待几秒，桌宠会出现在主屏右下角。单文件版自带全部内置皮肤。
+- **自行添加皮肤**。将 ZIP 完整解压，双击目录内的 `ds-KM-pet.exe`。保留同目录的 `_internal`、`voice` 和 `assets`，皮肤包放入 `assets`。
+
+在「互动设置」开启「跟我打字」。旧版用户如仍显示静态插画，先从「角色库」第一排切换角色。再次打开程序或单击托盘图标可唤起设置。面板左下角「退出程序」彻底关闭桌宠。两个版本共享设置。
+
+![大飞鱼与月奏的合成输入演示](docs/pet-preview_v0.2.gif)
+
+上图把两个角色并排展示，实际使用时每次选择一个。可用 `python -m tools.record_preview` 重新录制。
+
+## 源码启动和检查
 
 在项目根目录使用 PowerShell 7。开发基线为 Windows、Python 3.14、uv。已有同步环境可跳过第一条命令。官方源只对当前命令生效。
 
@@ -14,13 +27,13 @@ uv sync --locked --default-index https://pypi.org/simple
 .\.venv\Scripts\python.exe -m tools.verify
 ```
 
-演示使用合成事件，关闭窗口后再运行检查。日常使用运行 `.\.venv\Scripts\python.exe -m ds_km_pet --skin kimi_live`。检查命令会在独立的离屏进程运行测试，无需开启后台键鼠反馈。每次运行都会打印新的报告路径。
+演示使用合成事件，关闭窗口后再运行检查。日常使用运行 `.\.venv\Scripts\python.exe -m ds_km_pet`。检查命令会在独立的离屏进程运行测试，无需开启后台键鼠反馈。每次运行都会打印新的报告路径。
 
 ## 代码和资料
 
 | 路径 | 维护内容 |
 | --- | --- |
-| `ds_km_pet/` | 入口 app、窗口 qt_window、动作 controller、输入 input_win、设置 settings、皮肤 skins 和分层渲染 rig |
+| `ds_km_pet/` | 入口 app、窗口 qt_window、动作 controller、输入 input_win、设置 settings、皮肤 skins、设置面板 panel、交互 companion、单实例 instance 和渲染 rig / whale / reactions |
 | `assets/` | 运行时皮肤，新形象使用独立 ID 和目录。内置清单见 [skins.json](packaging/skins.json) |
 | `tests/`、`tools/` | 回归测试、验证入口、换肤与延迟测量、分层素材生成器 |
 | `packaging/` | Windows 便携包和独立启动入口 |

@@ -5,8 +5,19 @@ import sys
 from .skins import catalog
 
 
+def embedded_root() -> Path | None:
+    # Only one-file builds embed skins. Portable ZIPs keep them beside the EXE.
+    bundle = getattr(sys, "_MEIPASS", None)
+    if getattr(sys, "frozen", False) and bundle and (Path(bundle) / "assets").is_dir():
+        return Path(bundle)
+    return None
+
+
 def project_root() -> Path:
     if getattr(sys, "frozen", False):
+        bundle = embedded_root()
+        if bundle:
+            return bundle
         return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parents[1]
 

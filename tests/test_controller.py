@@ -66,9 +66,61 @@ def test_gaze_while_typing():
     for t in range(0,10000,200):
         m.beat(t)
         m.blink(t)
-        x = 600 if t % 400 else -600
+        x = 120 if t % 400 else -120
         m.pointer(t+60,(x,0),x,0,240,200)
         assert m.expression(t+60,60,True).lids == "closed"
         face = m.expression(t+150,90,True)
         assert face.lids == "open" and m.x*x > 0 and abs(face.tilt) <= 2.5
         assert m.started[(t//200)%2] == t
+
+
+@pytest.mark.parametrize("width", [158, 226, 362])
+def test_only_nearby_motion_wakes_pet(width):
+    m = Motion()
+    m.expression(60000, 100, True)
+    for t, x in [(60100, width), (60200, -width), (60300, width * .76)]:
+        assert m.pointer(t, (x, 0), x, 0, width, 100) == (0, 0)
+        assert m.cursor is None and m.asleep and m.activity == 0
+    x = width * .75
+    assert m.pointer(60400, (x, 0), x, 0, width, 100)[0] > 0
+    assert not m.asleep and m.activity == 60400
+    m.pointer(60500, (20, 0), 20, 0, width, 100)
+    m.pointer(60800, (20, 0), 20, 0, width, 300)
+    assert m.near
+    for t in range(60900, 61500, 100):
+        x = -width if t % 200 else width
+        prev = m.x
+        m.pointer(t, (x, 0), x, 0, width, 100)
+        assert 0 <= m.x < prev and not m.near and m.entered is None
+    assert m.x < .001 and m.activity == 60500 and m.cursor is None
+
+
+def test_whale_grip_release_and_recovery():
+    m = Motion()
+    def sample(t,x):
+        m.pointer(t, (x,0), x,0,226,25)
+        return m.expression(t,25,True,whale=True)
+    assert sample(0, 80).grip == 0
+    assert sample(25, 65).grip == 0
+    for t in range(50,301,25):
+        face = sample(t, t%80)
+    assert face.grip > .9
+    m.mouse(301,4)
+    assert sample(350, 55).wheel < 0
+    for t in range(375,1101,25):
+        face = sample(t,500)
+    assert face.grip == face.wheel == 0
+    m.beat(1200, 2)
+    assert sample(1250, 500).lean > 0
+    assert sample(1900, 500).lean < 0
+    assert sample(2300, 500).lean == 0
+
+
+def test_fast_fin_and_quiet():
+    m = Motion()
+    for t in range(0,800,100):
+        m.beat(t, 5)
+    assert abs(m.expression(705,5,True,True).fin) > 5
+    quiet = m.expression(710,5,True,True,True)
+    assert quiet.fast and quiet.lean == quiet.fin == quiet.lift == 0
+    assert m.pose(745) == (0,1)

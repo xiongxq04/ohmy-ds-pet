@@ -3,11 +3,25 @@ import csv
 from hashlib import sha256
 import json
 from pathlib import Path, PureWindowsPath
+import sys
 
 from ds_km_pet.app import project_root
 from ds_km_pet.skins import catalog
 
 ROOT = project_root()
+
+
+def test_windows_bundle_paths(tmp_path, monkeypatch):
+    portable = tmp_path / "桌宠 便携版"
+    extracted = tmp_path / "临时 目录"
+    (portable / "assets").mkdir(parents=True)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(portable / "ds-KM-pet.exe"))
+    monkeypatch.setattr(sys, "_MEIPASS", str(extracted), raising=False)
+    assert project_root() == portable
+    # A self-contained EXE ignores unrelated assets beside the downloaded file.
+    (extracted / "assets").mkdir(parents=True)
+    assert project_root() == extracted
 
 
 def test_original_packs_unchanged():

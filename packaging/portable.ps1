@@ -1,5 +1,5 @@
 #requires -Version 7.0
-param([string]$Version, [switch]$VerifyOnly)
+param([string]$Version, [switch]$VerifyOnly, [switch]$WithSingleFile)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath (Split-Path $PSScriptRoot -Parent)
 $env:PYTHONUTF8 = "1"
@@ -10,25 +10,43 @@ if (!$Version) { $Version = "v$project" }
 if ($Version -cnotmatch ('^v' + [regex]::Escape($project) + '(-rc\.\d+)?$')) {
     throw "Use v$project or v$project-rc.N"
 }
-$name = "ds-KM-pet_win64_$Version.zip"
-$target = Join-Path $PWD "dist\$name"
-if (!$VerifyOnly -and (Test-Path -LiteralPath $target)) { throw 'Choose a new version' }
+$stem = "ds-KM-pet_win64_$Version"
+$outputs = @("$stem.zip")
+if ($WithSingleFile) { $outputs += "$stem.exe" }
+foreach ($name in $outputs) {
+    if (!$VerifyOnly -and (Test-Path -LiteralPath "dist\$name")) { throw "Already exists: $name" }
+}
 $run = "$Version-" + (Get-Date -Format 'yyyyMMdd-HHmmss-ffffff')
 $report = Join-Path $PWD "reports\runs\$run"
 & $py -m tools.verify --report $report
 if ($LASTEXITCODE) { throw 'Preflight failed' }
 $base = Join-Path $PWD "build\$run"
 $app = Join-Path $base "ds-KM-pet"
-$zip = Join-Path $base $name
+$zip = Join-Path $base "$stem.zip"
 $env:PYINSTALLER_CONFIG_DIR = "$base\installer"
-& $py -m PyInstaller --onedir --windowed --name ds-KM-pet --distpath $base --specpath "$base\spec" --workpath "$base\work" --paths . packaging\entry.py
+New-Item -ItemType Directory -Path $base | Out-Null
+$numbers = $project.Replace('.', ',') + ',0'
+@"
+VSVersionInfo(
+  ffi=FixedFileInfo(filevers=($numbers), prodvers=($numbers), OS=0x40004, fileType=1),
+  kids=[StringFileInfo([StringTable('080404B0', [
+    StringStruct('ProductName', 'ds-KM-pet'),
+    StringStruct('FileDescription', 'ds-KM-pet 键鼠互动桌宠'),
+    StringStruct('FileVersion', '$Version'),
+    StringStruct('ProductVersion', '$Version')
+  ])]), VarFileInfo([VarStruct('Translation', [2052, 1200])])])
+"@ | Set-Content -LiteralPath "$base\version.txt" -Encoding utf8
+$common = @('--windowed', '--distpath', $base, '--specpath', "$base\spec", '--workpath', "$base\work",
+            '--paths', '.', '--icon', "$PWD\assets\whale\whale_keyboard_v1.png", '--version-file', "$base\version.txt")
+& $py -m PyInstaller @common --onedir --name ds-KM-pet packaging\entry.py
 if ($LASTEXITCODE) { throw 'Build failed' }
 $packs = (Get-Content -Raw -Encoding utf8 packaging/skins.json | ConvertFrom-Json -AsHashtable).Keys
 New-Item -ItemType Directory -Path "$app\assets","$app\licenses" | Out-Null
 foreach ($id in $packs) {
     Copy-Item -LiteralPath "assets\$id" -Destination "$app\assets" -Recurse
 }
-Copy-Item -LiteralPath '皮肤包说明_v1.md','使用说明_v2.md' -Destination $app
+Copy-Item -LiteralPath '皮肤包说明_v1.md','使用说明_v3.md' -Destination $app
+Copy-Item -LiteralPath 'voice' -Destination $app -Recurse
 @('@echo off','start "" "%~dp0ds-KM-pet.exe" --demo') | Set-Content -Encoding ascii -LiteralPath "$app\演示.cmd"
 $pythonRoot = & $py -c 'import sys; print(sys.base_prefix)'
 if (Test-Path -LiteralPath "$pythonRoot\LICENSE_PYTHON.txt") {
@@ -44,19 +62,36 @@ foreach ($lib in 'pyside6_essentials','shiboken6') {
 [IO.Compression.ZipFile]::CreateFromDirectory($app, $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
 $verify = Join-Path $base '中文 路径验证'
 [IO.Compression.ZipFile]::ExtractToDirectory($zip,$verify)
-$exe = Join-Path $verify 'ds-KM-pet\ds-KM-pet.exe'
-$checks = @('--check-assets','--smoke-test','--demo --smoke-test') + @($packs | ForEach-Object { "--skin $_ --smoke-test" })
-foreach ($params in $checks) {
-    $proc = Start-Process -FilePath $exe -ArgumentList $params -WindowStyle Hidden -WorkingDirectory "$PWD\build" -PassThru
-    if (-not $proc.WaitForExit(20000)) { throw "Timeout $params" }
-    "$params exit $($proc.ExitCode)" | Tee-Object -FilePath "$report/portable.log" -Append
-    if ($proc.ExitCode -ne 0) { throw "Failed $params" }
+function Test-PetBundle([string]$Exe, [string]$Log) {
+    $checks = @('--check-assets','--smoke-test','--demo --smoke-test') + @($packs | ForEach-Object { "--skin $_ --smoke-test" })
+    foreach ($params in $checks) {
+        $proc = Start-Process -FilePath $Exe -ArgumentList $params -WindowStyle Hidden -WorkingDirectory "$PWD\build" -PassThru
+        if (-not $proc.WaitForExit(30000)) {
+            $proc.Kill($true)
+            throw "Timeout $params"
+        }
+        "$params exit $($proc.ExitCode)" | Tee-Object -FilePath $Log -Append
+        if ($proc.ExitCode -ne 0) { throw "Failed $params" }
+    }
 }
-$hash = (Get-FileHash -LiteralPath $zip).Hash
-"$hash  $name" | Set-Content -LiteralPath "$report\SHA256SUMS" -Encoding ascii
+Test-PetBundle "$verify\ds-KM-pet\ds-KM-pet.exe" "$report\portable.log"
+if ($WithSingleFile) {
+    # Reuse the curated payload, excluding the onedir runtime and launcher.
+    & $py -m PyInstaller @common --onefile --name $stem --add-data "$app\assets:assets" `
+        --add-data "$app\licenses:licenses" --add-data "$app\皮肤包说明_v1.md:." `
+        --add-data "$app\voice:voice" --add-data "$app\使用说明_v3.md:." packaging\entry.py
+    if ($LASTEXITCODE) { throw 'Single-file build failed' }
+    Copy-Item -LiteralPath "$base\$stem.exe" -Destination $verify
+    Test-PetBundle "$verify\$stem.exe" "$report\singlefile.log"
+}
+foreach ($name in $outputs) {
+    $hash = (Get-FileHash -LiteralPath "$base\$name").Hash
+    "$hash  $name" | Tee-Object -FilePath "$report\SHA256SUMS" -Append
+}
 if (!$VerifyOnly) {
     New-Item -ItemType Directory -Force -Path dist | Out-Null
-    [IO.File]::Move($zip, $target)
-    Write-Output $target
+    foreach ($name in $outputs) {
+        [IO.File]::Move("$base\$name", "$PWD\dist\$name")
+        Write-Output "$PWD\dist\$name"
+    }
 }
-Write-Output "$hash  $name"

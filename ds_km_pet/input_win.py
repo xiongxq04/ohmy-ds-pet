@@ -19,14 +19,38 @@ class Packet(C.Structure):
                 ("reserved", W.USHORT), ("vk", W.USHORT), ("message", W.UINT), ("extra", W.ULONG)]
 
 
+class MousePacket(C.Structure):
+    _fields_ = [("header", Header), ("flags", W.USHORT), ("padding", W.USHORT),
+                ("buttons", W.USHORT), ("wheel", C.c_short), ("raw", W.DWORD),
+                ("x", W.LONG), ("y", W.LONG), ("extra", W.ULONG)]
+
+
+def keyboard_zone(scan, extended):
+    """Six broad physical columns and the thumb bar. Unknown layouts use rhythm."""
+    if extended:
+        return 5 if scan in (28, 53, 71, 72, 73, 75, 77, 79, 80, 81, 82, 83) else -1
+    if scan == 57:
+        return 6
+    if scan in (1, 15, 29, 41, 42, 56, 58):
+        return 0
+    if scan in (14, 28, 54) or 69 <= scan <= 83:
+        return 5
+    for first, last in ((2, 13), (16, 27), (30, 40), (44, 53), (59, 68)):
+        if first <= scan <= last:
+            return (0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 5)[scan-first]
+    return -1
+
+
 class Receiver(QWidget):
-    pulse = Signal()
+    pulse = Signal(int)
+    button = Signal(int)
     state_changed = Signal()
 
     def __init__(self):
         super().__init__()
         self.down = set()
         self.active = self.locked = self.suspended = False
+        self.mouse_active = self.zoned = False
         self.hwnd = int(self.winId())
         self.user = C.WinDLL("user32", use_last_error=True)
         self.user.RegisterRawInputDevices.argtypes = [C.POINTER(Device), W.UINT, W.UINT]
@@ -37,17 +61,28 @@ class Receiver(QWidget):
     def enable(self, enabled):
         if enabled == self.active:
             return
-        if enabled and not self.subscribed:
-            raise OSError("无法订阅锁屏通知，键盘响应未开启")
-        device = Device(1, 6, 0x2100 if enabled else 1, self.hwnd if enabled else None)
+        self._register(6, enabled)
         self.down.clear()
+        self.active = enabled
+
+    def enable_mouse(self, enabled):
+        if enabled != self.mouse_active:
+            self._register(2, enabled)
+            self.mouse_active = enabled
+
+    def _register(self, usage, enabled):
+        if enabled and not self.subscribed:
+            raise OSError("无法订阅锁屏通知，输入响应未开启")
+        device = Device(1, usage, 0x2100 if enabled else 1, self.hwnd if enabled else None)
         if not self.user.RegisterRawInputDevices(C.byref(device), 1, C.sizeof(device)):
             raise C.WinError(C.get_last_error())
-        self.active = enabled
 
     def shutdown(self):
         try:
-            self.enable(False)
+            try:
+                self.enable_mouse(False)
+            finally:
+                self.enable(False)
         finally:
             if self.subscribed:
                 self.wts.WTSUnRegisterSessionNotification(W.HWND(self.hwnd))
@@ -61,17 +96,29 @@ class Receiver(QWidget):
             self.down.discard(token)
         elif token not in self.down:
             self.down.add(token)
-            self.pulse.emit()
+            self.pulse.emit(keyboard_zone(packet.scan, packet.flags & 6) if self.zoned else -1)
+
+    def accept_mouse(self, packet):
+        if not self.mouse_active or packet.header.kind != 0:
+            return
+        if packet.buttons & 1:
+            self.button.emit(1)
+        if packet.buttons & 4:
+            self.button.emit(2)
+        if packet.buttons & 0x400 and packet.wheel:
+            self.button.emit(3 if packet.wheel > 0 else 4)
 
     def nativeEvent(self, event_type, message):
         msg = W.MSG.from_address(int(message))
-        if msg.message == 0x00FF and self.active:  # WM_INPUT
-            packet = Packet()
+        if msg.message == 0x00FF and (self.active or self.mouse_active):  # WM_INPUT
+            packet = MousePacket()  # room for the larger of the two payloads
             size = W.UINT(C.sizeof(packet))
             read = self.user.GetRawInputData(msg.lParam, 0x10000003, C.byref(packet),
                                             C.byref(size), C.sizeof(Header))
-            if read == C.sizeof(packet):
-                self.accept(packet)
+            if read in (C.sizeof(Packet), C.sizeof(MousePacket)) and packet.header.kind == 1:
+                self.accept(Packet.from_buffer(packet))
+            elif read == C.sizeof(packet) and packet.header.kind == 0:
+                self.accept_mouse(packet)
         elif msg.message == 0xFE and msg.wParam == 2:
             self.down = {k for k in self.down if k[0] != msg.lParam}
         elif msg.message == 0x02B1 and msg.wParam in (7, 8):

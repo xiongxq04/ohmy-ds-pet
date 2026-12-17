@@ -1,6 +1,6 @@
 [project]
 name = "ds-km-pet"
-version = "0.1.0"
+version = "0.3.0"
 requires-python = ">=3.11"
 dependencies = [
     "PySide6-Essentials>=6.10,<7",

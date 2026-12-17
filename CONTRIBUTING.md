@@ -54,9 +54,11 @@ $env:QT_QPA_PLATFORM = 'offscreen'
 pwsh -NoProfile -File packaging/portable.ps1 -VerifyOnly
 # 准备本机候选包，示例适用于软件版本 0.1.0
 pwsh -NoProfile -File packaging/portable.ps1 -Version v0.1.0-rc.1
+# 同时构建单文件 EXE 和可增删皮肤的 ZIP，按实际情况使用新的候选号
+pwsh -NoProfile -File packaging/portable.ps1 -Version v0.1.0-rc.2 -WithSingleFile
 ```
 
-每次从源码构建，不再复用旧 EXE。打包前执行统一检查。打包后在中文及空格路径解压，从其他工作目录依次检查素材、默认窗口、演示和每个内置角色。全部通过后才写入 `dist/`，同名 ZIP 拒绝覆盖。打包记录位于 `reports/runs/<版本>-<时间>/`，源码检查结果见 `summary.json`，包内结果见 `portable.log` 和 `SHA256SUMS`。
+每次从源码构建，不再复用旧 EXE。打包前执行统一检查。打包后在中文及空格路径解压，从其他工作目录依次检查素材、默认窗口、演示和每个内置角色。全部通过后才写入 `dist/`，拒绝覆盖同名成品。单文件版使用内置资源，从独立目录运行同一套检查，结果记在 `singlefile.log`。打包记录位于 `reports/runs/<版本>-<时间>/`，源码检查结果见 `summary.json`，包内结果见 `portable.log` 和 `SHA256SUMS`。
 
 [Windows CI](.github/workflows/windows.yml) 适用于未来接入的 GitHub 仓库。在合并请求、推送到 main 或手动触发时执行验证构建，只保留诊断报告 7 天，不发布安装包。正式交付另需完成以下检查。
 
